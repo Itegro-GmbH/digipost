@@ -100,6 +100,16 @@ export function paymentTermsText(issueDate: string, termDays: number): string {
 }
 
 /**
+ * The payment reference (BT-83, "Verwendungszweck"): `Rn.: <invoice number> Kn.: <customer
+ * number>` when the buyer has a customer number, else `Rn.: <invoice number>`. Lets the buyer's
+ * bank transfer name both, so the payment matching finds the invoice by either.
+ */
+export function paymentReference(invoiceNumber: string, buyerCustomerNumber?: string | null): string {
+  const customerNumber = orUndefined(buyerCustomerNumber);
+  return customerNumber ? `Rn.: ${invoiceNumber} Kn.: ${customerNumber}` : `Rn.: ${invoiceNumber}`;
+}
+
+/**
  * The draft as the library's input. `buyerCustomerNumber` is the customer number we assigned to
  * the buyer's contact (`K-00001`, `src/modules/contacts`), if any: it goes into the buyer
  * identifier (`buyer.id`, EN 16931 BT-46, `BuyerTradeParty/ID` in the CII XML), which the
@@ -163,7 +173,7 @@ export function buildInvoiceInput(input: {
     payment: {
       ...(iban ? { means: "transfer", iban: iban.replace(/\s+/g, "").toUpperCase(), accountHolder: seller.name.trim() } : { means: "ZZZ" }),
       terms: paymentTermsText(issueDate, content.paymentTermDays),
-      reference: number,
+      reference: paymentReference(number, buyerCustomerNumber),
     },
     lines: content.lines.map(
       (line): LineInput => ({
@@ -210,7 +220,7 @@ export function buildCancellationInput(input: { original: InvoiceInput; number: 
           payment: {
             ...original.payment,
             terms: `Diese Stornorechnung hebt die Rechnung ${original.number} vollständig auf. Bereits gezahlte Beträge werden erstattet.`,
-            reference: number,
+            reference: paymentReference(number, original.buyer.id),
           },
         }
       : {}),

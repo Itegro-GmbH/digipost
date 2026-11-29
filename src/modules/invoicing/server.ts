@@ -14,6 +14,7 @@ export {
   getInvoiceEditorContextProjection,
   getInvoiceLogoInfoProjection,
   getInvoiceProjection,
+  getInvoiceTemplateSettingsProjection,
   listInvoiceDraftsProjection,
   listInvoicesProjection,
 } from "./server/read-models";

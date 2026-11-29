@@ -7,7 +7,7 @@
 import type { InferSelectModel } from "drizzle-orm";
 import type { InvoiceInput } from "@itegro/einvoice";
 
-import type { InvoiceEventKind, InvoiceLogoMime, InvoiceType } from "@/modules/invoicing";
+import type { InvoiceEventKind, InvoiceLogoMime, InvoiceTemplateSettings, InvoiceTemplateSpec, InvoiceType } from "@/modules/invoicing";
 import type { invoiceDrafts, invoiceEvents, invoices, invoiceSettings } from "@/persistence/schema/invoices";
 
 export type InvoiceDraftRow = InferSelectModel<typeof invoiceDrafts>;
@@ -42,6 +42,8 @@ export type CreateInvoiceRow = {
   xmlSha256: string;
   /** The logo in effect at issue time, frozen with the invoice; `null` when none was set. */
   logo: StoredInvoiceLogo | null;
+  /** The layout in effect at issue time, frozen with the invoice (`template_*` columns). */
+  template: InvoiceTemplateSpec;
   documentId: string | null;
   createdByUserId: string | null;
   createdByEmail: string | null;
@@ -98,4 +100,9 @@ export interface InvoiceRepository {
   /** Sets (`logo`) or removes (`null`) the workspace's current invoice logo. Touches only
    * `invoice_settings`: an issued invoice keeps the logo it recorded. */
   setLogo(workspaceId: string, logo: StoredInvoiceLogo | null): Promise<void>;
+  /** The workspace's current layout and accent color; the defaults (`classic`, no color) when
+   * it has no settings row. */
+  findTemplateSettings(workspaceId: string): Promise<InvoiceTemplateSettings>;
+  /** Sets the layout and accent color for future invoices. Touches only `invoice_settings`. */
+  setTemplateSettings(workspaceId: string, settings: InvoiceTemplateSettings): Promise<void>;
 }

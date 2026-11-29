@@ -5,6 +5,7 @@
 import { z } from "zod";
 
 import {
+  COMPANY_MANAGING_DIRECTORS_MAX_LENGTH,
   COMPANY_PROFILE_TEXT_MAX_LENGTH,
   MAX_COMPANY_PROFILE_LIST_ENTRIES,
   WORKSPACE_NAME_MAX_LENGTH,
@@ -69,6 +70,7 @@ const extendedCompanyProfileFields = {
   taxNumber: optionalCompanyText(30),
   registerCourt: optionalCompanyText(120),
   registerNumber: optionalCompanyText(30),
+  managingDirectors: optionalCompanyText(COMPANY_MANAGING_DIRECTORS_MAX_LENGTH),
   profileText: optionalCompanyText(COMPANY_PROFILE_TEXT_MAX_LENGTH),
 };
 

@@ -6,6 +6,7 @@ export * from "./core/types";
 export { addDays, formatInvoiceNumber, issueDateFor, yearOfIsoDate } from "./core/numbering";
 export {
   draftIdInputSchema,
+  invoiceTemplateSettingsInputSchema,
   emptyDraftContent,
   invoiceDraftContentSchema,
   invoiceIdInputSchema,
@@ -21,6 +22,7 @@ export {
   INVOICE_CURRENCY,
   INVOICE_PROFILE,
   missingSellerFields,
+  paymentReference,
   paymentTermsText,
   type SellerProfile,
 } from "./core/einvoice-input";
@@ -37,6 +39,19 @@ export {
   type InvoiceLogoError,
   type InvoiceLogoMime,
 } from "./core/logo";
+export {
+  DEFAULT_INVOICE_ACCENT_COLOR,
+  DEFAULT_INVOICE_TEMPLATE,
+  DEFAULT_INVOICE_TEMPLATE_SETTINGS,
+  HELL_TEMPLATE_VERSION,
+  INVOICE_TEMPLATES,
+  normalizeAccentColor,
+  templateSpecFor,
+  type InvoiceTemplateId,
+  type InvoiceTemplateSeller,
+  type InvoiceTemplateSettings,
+  type InvoiceTemplateSpec,
+} from "./core/templates";
 export { invoiceFileName } from "./core/file-names";
 export { locateViolation, VIOLATION_FIELDS, type LocatedViolation, type ViolationField } from "./core/violation-fields";
 export { INVOICE_ACTION_ERROR_CODES, type InvoiceActionErrorCode } from "./core/error-codes";

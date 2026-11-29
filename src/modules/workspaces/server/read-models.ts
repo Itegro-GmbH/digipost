@@ -83,6 +83,7 @@ export const getCompanyProfileProjection = cache(async (workspaceId: string): Pr
     taxNumber: profile.taxNumber,
     registerCourt: profile.registerCourt,
     registerNumber: profile.registerNumber,
+    managingDirectors: profile.managingDirectors,
     profileText: profile.profileText,
   };
 });

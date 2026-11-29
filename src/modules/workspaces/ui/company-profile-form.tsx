@@ -40,6 +40,7 @@ export function CompanyProfileForm({ profile }: { profile: CompanyProfileView })
   const [taxNumber, setTaxNumber] = useState(profile.taxNumber ?? "");
   const [registerCourt, setRegisterCourt] = useState(profile.registerCourt ?? "");
   const [registerNumber, setRegisterNumber] = useState(profile.registerNumber ?? "");
+  const [managingDirectors, setManagingDirectors] = useState(profile.managingDirectors ?? "");
   const [profileText, setProfileText] = useState(profile.profileText ?? "");
   const [errorCode, setErrorCode] = useState<CompanyProfileActionErrorCode>();
   const [saved, setSaved] = useState(false);
@@ -63,6 +64,7 @@ export function CompanyProfileForm({ profile }: { profile: CompanyProfileView })
         taxNumber,
         registerCourt,
         registerNumber,
+        managingDirectors,
         profileText,
       });
       if (result.status === "error") {
@@ -191,6 +193,18 @@ export function CompanyProfileForm({ profile }: { profile: CompanyProfileView })
             onChange={(event) => setRegisterNumber(event.target.value)}
           />
         </div>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="company-managing-directors">{t("managingDirectorsLabel")}</Label>
+        <Input
+          id="company-managing-directors"
+          maxLength={300}
+          placeholder={t("managingDirectorsPlaceholder")}
+          value={managingDirectors}
+          onChange={(event) => setManagingDirectors(event.target.value)}
+        />
+        <p className="text-sm text-muted-foreground">{t("managingDirectorsHelp")}</p>
       </div>
 
       <div className="flex flex-col gap-2">

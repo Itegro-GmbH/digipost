@@ -144,7 +144,7 @@ function solidPng(): Buffer {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), chunk("IDAT", pixels), chunk("IEND", Buffer.alloc(0))]);
 }
 
-test("the invoice carries the company logo and the customer number of a buyer saved as a contact", async ({ page, adminUser }) => {
+test("the invoice carries the company logo, the chosen layout and the customer number of a buyer saved as a contact", async ({ page, adminUser }) => {
   test.setTimeout(120_000);
   await setCompanyProfileForInvoices(adminUser.workspace.id);
 
@@ -155,6 +155,11 @@ test("the invoice carries the company logo and the customer number of a buyer sa
   await page.getByLabel("Bilddatei (PNG oder JPEG)").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: solidPng() });
   await expect(page.getByText("Das Logo wurde gespeichert.")).toBeVisible();
   await expect(page.getByRole("img", { name: "Aktuelles Rechnungslogo" })).toBeVisible();
+
+  // The layout, on the same page (decisions/0079's "Own invoice template"): Digipost's own "Hell".
+  await page.getByRole("radio", { name: /^Hell\b/ }).check();
+  await page.getByRole("button", { name: "Vorlage speichern" }).click();
+  await expect(page.getByText("Die Rechnungsvorlage wurde gespeichert.", { exact: false })).toBeVisible();
 
   // A freehand buyer, then "Als Kontakt anlegen".
   await page.goto("/dashboard/invoices");
@@ -180,12 +185,15 @@ test("the invoice carries the company logo and the customer number of a buyer sa
 
   const invoiceId = page.url().split("/").pop()!;
   const xml = await page.request.get(`/api/invoices/${invoiceId}/file?format=xml`);
-  expect(await xml.text()).toMatch(/<ram:BuyerTradeParty>\s*<ram:ID>K-00001<\/ram:ID>/);
-  const [row] = await ownerQuery<{ buyer_customer_number: string; logo_mime: string; logo_storage_key: string }>(
-    `select buyer_customer_number, logo_mime, logo_storage_key from public.invoices where id = $1`,
+  const xmlText = await xml.text();
+  expect(xmlText).toMatch(/<ram:BuyerTradeParty>\s*<ram:ID>K-00001<\/ram:ID>/);
+  // The payment reference names both numbers.
+  expect(xmlText).toContain(`Rn.: ${YEAR}-0001 Kn.: K-00001`);
+  const [row] = await ownerQuery<{ buyer_customer_number: string; logo_mime: string; logo_storage_key: string; template_id: string; template_version: number }>(
+    `select buyer_customer_number, logo_mime, logo_storage_key, template_id, template_version from public.invoices where id = $1`,
     [invoiceId],
   );
-  expect(row).toMatchObject({ buyer_customer_number: "K-00001", logo_mime: "image/png" });
+  expect(row).toMatchObject({ buyer_customer_number: "K-00001", logo_mime: "image/png", template_id: "hell", template_version: 1 });
   expect(row!.logo_storage_key).toMatch(new RegExp(`^workspaces/${adminUser.workspace.id}/invoice-logos/[0-9a-f]{64}\\.png$`));
 
   // The contact shows the number it got.

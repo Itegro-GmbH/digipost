@@ -15,7 +15,9 @@ Maintenance triggers:
 - A new vendor SDK or a new sensitive env var is introduced
 - `scripts/structure/**` gains or loses a rule (keep the rule table and the
   ```structure block names in 1:1 correspondence, enforced by the checker itself)
-Last verified: 2026-11-13, decisions/0081-ledger-via-api.md added `src/platform/ledger-api` as a
+Last verified: 2026-11-29, decisions/0079-outgoing-invoices.md's "Own invoice template" named
+`@react-pdf/renderer` among the unrestricted general-purpose libraries in §11 (no new owner, root
+or env var). Previously 2026-11-13, decisions/0081-ledger-via-api.md added `src/platform/ledger-api` as a
 new owner and `LEDGER_API_KEY` to the `env-access` block (no new vendor SDK or root). Previously,
 2026-11-12, decisions/0080-ledger-double-entry-bookkeeping.md added `src/modules/ledger`
 as a new owner under the existing container rules (no new vendor SDK, env var or root). Previously,
@@ -560,11 +562,13 @@ exempt - tests and `scripts/db/**`/`tests/e2e/helpers/**` legitimately import
 `drizzle-orm`/`pg` too. Every other package in `package.json` (`@base-ui/react`,
 `class-variance-authority`, `clsx`, `lucide-react`, `next-intl`, `next-themes`,
 `server-only`, `tailwind-merge`, `tw-animate-css`, `zod`, `next`, `react`,
-`react-dom`, `pdf-lib`, `scanic`, `exceljs`, `archiver`, `@itegro/einvoice`) is a general-purpose library, not
+`react-dom`, `pdf-lib`, `scanic`, `exceljs`, `archiver`, `@itegro/einvoice`, `@react-pdf/renderer`) is a general-purpose library, not
 an architecturally sensitive vendor SDK, and is unrestricted by this rule. `@itegro/einvoice` is
 the e-invoice writer (decisions/0079-outgoing-invoices.md): a file-format library like `pdf-lib`
 (no credentials, no network, no table), imported at runtime only by
-`src/modules/invoicing/server/einvoice-renderer.ts` and type-only elsewhere. `exceljs` and
+`src/modules/invoicing/server/einvoice-renderer.ts` and type-only elsewhere. `@react-pdf/renderer`
+(the same version the library itself uses) lays out Digipost's own invoice layout,
+`src/modules/invoicing/server/templates/hell.ts` (decisions/0079's "Own invoice template"). `exceljs` and
 `archiver` are the Abschluss export's workbook and ZIP writers
 (decisions/0066-abschluss-check-and-export.md): used only in
 `src/modules/closing/server/`, but file-format libraries like `pdf-lib`, not a provider

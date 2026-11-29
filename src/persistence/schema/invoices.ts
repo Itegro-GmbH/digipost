@@ -22,7 +22,7 @@ import { sql } from "drizzle-orm";
 import { check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import type { InvoiceInput } from "@itegro/einvoice";
 
-import { INVOICE_EVENT_KINDS, INVOICE_LOGO_MIME_TYPES, INVOICE_TYPES } from "@/modules/invoicing";
+import { INVOICE_EVENT_KINDS, INVOICE_LOGO_MIME_TYPES, INVOICE_TEMPLATES, INVOICE_TYPES, type InvoiceTemplateSeller } from "@/modules/invoicing";
 
 import { user } from "./auth";
 import { contacts } from "./contacts";
@@ -107,6 +107,16 @@ export const invoices = pgTable(
     logoStorageKey: text(),
     logoSha256: text(),
     logoMime: text({ enum: INVOICE_LOGO_MIME_TYPES }),
+    /** The layout this invoice was rendered with, frozen at issue time (decisions/0079's "Own
+     * invoice template", `@/modules/invoicing`'s `core/templates.ts`). `null` for an invoice
+     * issued before the setting existed, which is `classic`. For `hell`, also the layout's
+     * version, its accent color and the seller data it printed beyond `einvoice_input`
+     * (managing directors, website, register court and number); all `null` for `classic`.
+     * Written at INSERT only, like every other column here. */
+    templateId: text({ enum: INVOICE_TEMPLATES }),
+    templateVersion: integer(),
+    templateAccentColor: text(),
+    templateSeller: jsonb().$type<InvoiceTemplateSeller>(),
     /** The inbox document created with it (`src/modules/documents`). Plain value, no foreign
      * key: the document may be deleted from the inbox, the invoice stays. */
     documentId: uuid(),
@@ -125,6 +135,13 @@ export const invoices = pgTable(
       sql`(${t.type} = 'cancellation' and ${t.cancelsInvoiceId} is not null) or (${t.type} = 'invoice' and ${t.cancelsInvoiceId} is null)`,
     ),
     check("invoices_sequence_check", sql`${t.sequence} >= 1`),
+    check("invoices_template_id_check", sql`${t.templateId} is null or ${t.templateId} in ('classic', 'hell')`),
+    // Every comparison is guarded by `is not null`: a CHECK passes when it evaluates to NULL,
+    // and `null >= 1` is NULL, not false.
+    check(
+      "invoices_template_check",
+      sql`((${t.templateId} is null or ${t.templateId} = 'classic') and ${t.templateVersion} is null and ${t.templateAccentColor} is null and ${t.templateSeller} is null) or (${t.templateId} = 'hell' and ${t.templateVersion} is not null and ${t.templateVersion} >= 1 and ${t.templateAccentColor} is not null and ${t.templateAccentColor} ~ '^#[0-9a-f]{6}$' and ${t.templateSeller} is not null)`,
+    ),
     check(
       "invoices_logo_check",
       sql`(${t.logoStorageKey} is null and ${t.logoSha256} is null and ${t.logoMime} is null) or (${t.logoStorageKey} is not null and ${t.logoSha256} is not null and ${t.logoMime} in ('image/png', 'image/jpeg'))`,
@@ -153,8 +170,10 @@ export const invoiceEvents = pgTable(
   (t) => [index("invoice_events_invoice_idx").on(t.workspaceId, t.invoiceId, t.createdAt)],
 );
 
-/** The workspace's invoice settings (decisions/0079's "Logo and customer numbers"): today only
- * the company logo printed on drafts, previews and every invoice issued from now on. An
+/** The workspace's invoice settings (decisions/0079's "Logo and customer numbers" and "Own
+ * invoice template"): the company logo, the layout (`classic`, the library's own, or `hell`,
+ * Digipost's) and its accent color (`null`: the layout's default), used for drafts, previews
+ * and every invoice issued from now on. An
  * ordinary mutable row, at most one per workspace: replacing or removing the logo here never
  * touches an issued invoice, which keeps its own frozen copy (`invoices.logo_*`). The object
  * behind `logo_storage_key` is content-addressed and never overwritten or deleted while the
@@ -168,9 +187,13 @@ export const invoiceSettings = pgTable(
     logoStorageKey: text(),
     logoSha256: text(),
     logoMime: text({ enum: INVOICE_LOGO_MIME_TYPES }),
+    template: text({ enum: INVOICE_TEMPLATES }).notNull().default("classic"),
+    accentColor: text(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    check("invoice_settings_template_check", sql`${t.template} in ('classic', 'hell')`),
+    check("invoice_settings_accent_color_check", sql`${t.accentColor} is null or ${t.accentColor} ~ '^#[0-9a-f]{6}$'`),
     check(
       "invoice_settings_logo_check",
       sql`(${t.logoStorageKey} is null and ${t.logoSha256} is null and ${t.logoMime} is null) or (${t.logoStorageKey} is not null and ${t.logoSha256} is not null and ${t.logoMime} in ('image/png', 'image/jpeg'))`,

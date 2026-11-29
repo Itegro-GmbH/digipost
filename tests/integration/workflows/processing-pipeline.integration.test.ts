@@ -223,6 +223,7 @@ describe("processing pipeline (real Postgres + MinIO, fake AI)", () => {
       companyTaxNumber: null,
       companyRegisterCourt: null,
       companyRegisterNumber: null,
+      companyManagingDirectors: null,
       companyProfileText: null,
     });
 

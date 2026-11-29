@@ -13,6 +13,7 @@ import type {
   IssuedInvoiceListItem,
   IssuedInvoiceView,
 } from "../core/types";
+import type { InvoiceTemplateSettings } from "../core/templates";
 
 // Projections for `/dashboard/invoices/**` (decisions/0079-outgoing-invoices.md). `workspaceId`
 // is always the caller's own resolved membership, never client input.
@@ -47,6 +48,11 @@ export const getInvoiceProjection = cache(async (workspaceId: string, invoiceId:
  * versions the preview URL), without reading the image itself. */
 export const getInvoiceLogoInfoProjection = cache(async (workspaceId: string): Promise<{ sha256: string; mime: string } | null> => {
   return getRequestServices().invoices.getLogoInfo(workspaceId);
+});
+
+/** "Rechnungsvorlage" on `/dashboard/settings/company`: the current layout and accent color. */
+export const getInvoiceTemplateSettingsProjection = cache(async (workspaceId: string): Promise<InvoiceTemplateSettings> => {
+  return getRequestServices().invoices.getTemplateSettings(workspaceId);
 });
 
 /** The workspace deletion's danger zone: how many invoices the admin must confirm they kept. */

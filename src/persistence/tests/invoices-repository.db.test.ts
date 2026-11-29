@@ -48,6 +48,7 @@ function invoiceRow(workspaceId: string, sequence: number, overrides: Partial<Cr
     pdfSha256: "a".repeat(64),
     xmlSha256: "b".repeat(64),
     logo: null,
+    template: { id: "classic" },
     documentId: null,
     createdByUserId: null,
     createdByEmail: "anna@muster.de",
@@ -136,10 +137,9 @@ describe("createDrizzleInvoiceRepository: logo and customer number (decisions/00
 
   it("refuses a half-recorded logo or an unsupported type", async () => {
     const ws = await workspace();
-    const { logo: _first, ...first } = invoiceRow(ws.id, 1);
-    const { logo: _second, ...second } = invoiceRow(ws.id, 2);
-    void _first;
-    void _second;
+    const { logo: _first, template: _firstTemplate, ...first } = invoiceRow(ws.id, 1);
+    const { logo: _second, template: _secondTemplate, ...second } = invoiceRow(ws.id, 2);
+    void [_first, _second, _firstTemplate, _secondTemplate];
     const partial = await db
       .insert(invoices)
       .values({ ...first, logoStorageKey: "k.png", logoSha256: null, logoMime: "image/png" })
@@ -166,6 +166,64 @@ describe("createDrizzleInvoiceRepository: logo and customer number (decisions/00
     expect(await repo.findLogo(ws.id)).toBeNull();
 
     expect(await repo.findInvoice(ws.id, issued.id)).toMatchObject({ logoSha256: "c".repeat(64) });
+  });
+});
+
+describe("createDrizzleInvoiceRepository: the invoice layout (decisions/0079's \"Own invoice template\")", () => {
+  const SELLER = { managingDirectors: "Erika Muster", website: "muster.de", registerCourt: "Amtsgericht Berlin", registerNumber: "HRB 12345" };
+  const HELL = { id: "hell" as const, version: 1, accentColor: "#0b6b48", seller: SELLER };
+
+  it("freezes the layout on the row at insert: classic as just its id, hell with version, color and seller data", async () => {
+    const ws = await workspace();
+    const classic = await repo.insertInvoice(invoiceRow(ws.id, 1));
+    expect(classic).toMatchObject({ templateId: "classic", templateVersion: null, templateAccentColor: null, templateSeller: null });
+    const hell = await repo.insertInvoice(invoiceRow(ws.id, 2, { template: HELL }));
+    expect(await repo.findInvoice(ws.id, hell.id)).toMatchObject({ templateId: "hell", templateVersion: 1, templateAccentColor: "#0b6b48", templateSeller: SELLER });
+  });
+
+  it("refuses an incomplete hell record, a bad color, an unknown layout, or classic with hell's data", async () => {
+    const ws = await workspace();
+    const base = (sequence: number) => {
+      const { logo: _logo, template: _template, ...row } = invoiceRow(ws.id, sequence);
+      void [_logo, _template];
+      return row;
+    };
+    for (const [sequence, values] of [
+      [1, { templateId: "hell", templateVersion: 1, templateAccentColor: "#0b6b48", templateSeller: null }],
+      [2, { templateId: "hell", templateVersion: null, templateAccentColor: "#0b6b48", templateSeller: SELLER }],
+      [3, { templateId: "hell", templateVersion: 1, templateAccentColor: "green", templateSeller: SELLER }],
+      [4, { templateId: "hell", templateVersion: 1, templateAccentColor: "#0B6B48", templateSeller: SELLER }],
+      [5, { templateId: "fancy" as never, templateVersion: null, templateAccentColor: null, templateSeller: null }],
+      [6, { templateId: "classic", templateVersion: 1, templateAccentColor: null, templateSeller: null }],
+    ] as const) {
+      const err = await db
+        .insert(invoices)
+        .values({ ...base(sequence), ...values })
+        .catch((e: unknown) => e);
+      expect(isDbError(err, "check"), `case ${sequence}`).toBe(true);
+    }
+  });
+
+  it("keeps the workspace's layout in invoice_settings, next to the logo, and changes nothing issued", async () => {
+    const ws = await workspace();
+    const other = await workspace();
+    expect(await repo.findTemplateSettings(ws.id)).toEqual({ template: "classic", accentColor: null });
+    const issued = await repo.insertInvoice(invoiceRow(ws.id, 1, { template: HELL }));
+
+    await repo.setLogo(ws.id, { storageKey: `workspaces/${ws.id}/invoice-logos/${"c".repeat(64)}.png`, sha256: "c".repeat(64), mime: "image/png" });
+    await repo.setTemplateSettings(ws.id, { template: "hell", accentColor: "#12a36b" });
+    expect(await repo.findTemplateSettings(ws.id)).toEqual({ template: "hell", accentColor: "#12a36b" });
+    // Setting the layout keeps the logo, and setting the logo keeps the layout.
+    expect(await repo.findLogo(ws.id)).toMatchObject({ sha256: "c".repeat(64) });
+    await repo.setLogo(ws.id, null);
+    expect(await repo.findTemplateSettings(ws.id)).toEqual({ template: "hell", accentColor: "#12a36b" });
+    await repo.setTemplateSettings(ws.id, { template: "classic", accentColor: null });
+    expect(await repo.findTemplateSettings(ws.id)).toEqual({ template: "classic", accentColor: null });
+    expect(await repo.findTemplateSettings(other.id)).toEqual({ template: "classic", accentColor: null });
+
+    const badColor = await repo.setTemplateSettings(ws.id, { template: "hell", accentColor: "red" }).catch((e: unknown) => e);
+    expect(isDbError(badColor, "check")).toBe(true);
+    expect(await repo.findInvoice(ws.id, issued.id)).toMatchObject({ templateId: "hell", templateAccentColor: "#0b6b48" });
   });
 });
 
@@ -209,6 +267,8 @@ describe("append-only (GoBD)", () => {
     // The frozen logo and customer number are no exception (decisions/0079).
     await expect(owner.query("update invoices set logo_storage_key = null, logo_sha256 = null, logo_mime = null where id = $1", [invoice.id])).rejects.toThrow(/append-only/);
     await expect(owner.query("update invoices set buyer_customer_number = 'K-99999' where id = $1", [invoice.id])).rejects.toThrow(/append-only/);
+    // Nor is the frozen layout (decisions/0079's "Own invoice template").
+    await expect(owner.query("update invoices set template_id = 'hell', template_version = 1, template_accent_color = '#000000', template_seller = '{}' where id = $1", [invoice.id])).rejects.toThrow(/append-only/);
     await expect(owner.query("delete from invoices where id = $1", [invoice.id])).rejects.toThrow(/append-only/);
     await expect(owner.query("update invoice_events set actor_email = 'x' where invoice_id = $1", [invoice.id])).rejects.toThrow(/append-only/);
     await expect(owner.query("delete from invoice_events where invoice_id = $1", [invoice.id])).rejects.toThrow(/append-only/);

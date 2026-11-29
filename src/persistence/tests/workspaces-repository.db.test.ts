@@ -99,6 +99,7 @@ describe("createDrizzleWorkspaceRepository", () => {
         companyTaxNumber: null,
         companyRegisterCourt: null,
         companyRegisterNumber: null,
+        companyManagingDirectors: null,
         companyProfileText: null,
       });
     });
@@ -120,6 +121,7 @@ describe("createDrizzleWorkspaceRepository", () => {
         companyTaxNumber: "12/345/67890",
         companyRegisterCourt: "Amtsgericht Charlottenburg",
         companyRegisterNumber: "HRB 123456",
+        companyManagingDirectors: "Erika Muster",
         companyProfileText: 'Wir treten als "musterfirma" auf.',
       });
 
@@ -130,6 +132,7 @@ describe("createDrizzleWorkspaceRepository", () => {
         companyTaxNumber: "12/345/67890",
         companyRegisterCourt: "Amtsgericht Charlottenburg",
         companyRegisterNumber: "HRB 123456",
+        companyManagingDirectors: "Erika Muster",
         companyProfileText: 'Wir treten als "musterfirma" auf.',
       });
       expect(await repo.findById(created.id)).toMatchObject({
@@ -155,6 +158,7 @@ describe("createDrizzleWorkspaceRepository", () => {
         companyTaxNumber: "123",
         companyRegisterCourt: "Amtsgericht Charlottenburg",
         companyRegisterNumber: "HRB 123456",
+        companyManagingDirectors: null,
         companyProfileText: "old text",
       });
 
@@ -171,6 +175,7 @@ describe("createDrizzleWorkspaceRepository", () => {
         companyTaxNumber: null,
         companyRegisterCourt: null,
         companyRegisterNumber: null,
+        companyManagingDirectors: null,
         companyProfileText: null,
       });
 
@@ -181,6 +186,7 @@ describe("createDrizzleWorkspaceRepository", () => {
         companyTaxNumber: null,
         companyRegisterCourt: null,
         companyRegisterNumber: null,
+        companyManagingDirectors: null,
         companyProfileText: null,
       });
     });

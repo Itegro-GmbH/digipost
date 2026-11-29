@@ -42,6 +42,9 @@ const messages = {
     taxNumberLabel: "Steuernummer",
     registerCourtLabel: "Registergericht",
     registerNumberLabel: "Registernummer",
+    managingDirectorsLabel: "Geschäftsführer / Vertretungsberechtigte (optional)",
+    managingDirectorsPlaceholder: "z. B. Erika Muster, Max Muster",
+    managingDirectorsHelp: "Erscheint in der Fußzeile Ihrer Rechnungen.",
     profileTextLabel: "Was soll die KI wissen?",
     profileTextHelp: "Hilft der KI.",
     profileTextPlaceholder: "z. B. Wir treten als Musterfirma auf.",
@@ -77,6 +80,7 @@ const PROFILE: CompanyProfileView = {
   taxNumber: null,
   registerCourt: null,
   registerNumber: null,
+  managingDirectors: null,
   profileText: null,
 };
 

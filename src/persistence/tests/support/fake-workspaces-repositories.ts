@@ -46,6 +46,7 @@ export function workspaceRow(overrides: Partial<WorkspaceRow> & Pick<WorkspaceRo
     companyTaxNumber: null,
     companyRegisterCourt: null,
     companyRegisterNumber: null,
+    companyManagingDirectors: null,
     companyProfileText: null,
     ...overrides,
   };
