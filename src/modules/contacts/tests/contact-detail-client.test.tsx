@@ -15,7 +15,9 @@ const deleteMock = vi.fn();
 const verifyMock = vi.fn();
 const markOwnCompanyMock = vi.fn();
 const markOwnBankMock = vi.fn();
+const assignMock = vi.fn();
 vi.mock("../actions", () => ({
+  assignOwnCustomerNumberAction: (input: unknown) => assignMock(input),
   deleteContactAction: (input: unknown) => deleteMock(input),
   verifyContactAction: (input: unknown) => verifyMock(input),
   markContactAsOwnCompanyAction: (input: unknown) => markOwnCompanyMock(input),
@@ -42,6 +44,10 @@ const messages = {
       neverVerified: "Noch nicht bestätigt.",
       verify: "Bestätigen",
       edit: "Bearbeiten",
+      ownCustomerNumber: "Von uns vergebene Kundennummer",
+      ownCustomerNumberNone: "Noch keine Kundennummer vergeben.",
+      assignOwnCustomerNumber: "Kundennummer vergeben",
+      assignOwnCustomerNumberPending: "Wird vergeben…",
       documentsHeading: "Verknüpfte Dokumente",
       documentsEmpty: "Keine verknüpften Dokumente.",
       unlinkDocument: "Entfernen",
@@ -68,16 +74,18 @@ const messages = {
       errors: {
         alias_too_generic: "Dieser Name ist als Markenname zu allgemein oder zu kurz.",
         contact_missing_iban: "Dieser Kontakt hat keine gültige IBAN, die als eigenes Konto gespeichert werden kann.",
+        not_found: "Dieser Kontakt existiert nicht mehr.",
         unknown: "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
       },
     },
   },
 };
 
-function buildContact(overrides: Partial<ContactDetailView["fields"]> = {}): ContactDetailView {
+function buildContact(overrides: Partial<ContactDetailView["fields"]> = {}, ownCustomerNumber: string | null = null): ContactDetailView {
   return {
     id: "contact-1",
     fields: { ...EMPTY_CONTACT_FIELDS, name: "Musterfirma", ...overrides },
+    ownCustomerNumber,
     verified: true,
     verifiedAt: "2026-01-01T00:00:00.000Z",
     verifiedByName: "Admin",
@@ -103,6 +111,7 @@ beforeEach(() => {
   verifyMock.mockReset();
   markOwnCompanyMock.mockReset();
   markOwnBankMock.mockReset();
+  assignMock.mockReset();
   pushMock.mockReset();
   refreshMock.mockReset();
 });
@@ -196,5 +205,28 @@ describe("ContactDetailClient - correction buttons (decisions/0037-correction-bu
 
     await waitFor(() => expect(markOwnBankMock).toHaveBeenCalledWith({ contactId: "contact-1" }));
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/dashboard/contacts"));
+  });
+});
+
+describe("ContactDetailClient - own customer number (decisions/0079)", () => {
+  it("shows an assigned customer number read-only, without the button", () => {
+    renderDetail({ contact: buildContact({ customerNumber: "4711" }, "K-00007"), canManageCompanyProfile: false });
+    expect(screen.getByTestId("own-customer-number").textContent).toBe("K-00007");
+    expect(screen.queryByRole("button", { name: "Kundennummer vergeben" })).toBeNull();
+  });
+
+  it("assigns one on click and refreshes", async () => {
+    assignMock.mockResolvedValue({ status: "success", data: { ownCustomerNumber: "K-00001" } });
+    renderDetail({ canManageCompanyProfile: false });
+    fireEvent.click(screen.getByRole("button", { name: "Kundennummer vergeben" }));
+    await waitFor(() => expect(refreshMock).toHaveBeenCalled());
+    expect(assignMock).toHaveBeenCalledWith({ contactId: "contact-1" });
+  });
+
+  it("shows the error when the assignment fails", async () => {
+    assignMock.mockResolvedValue({ status: "error", errorCode: "not_found" });
+    renderDetail({ canManageCompanyProfile: false });
+    fireEvent.click(screen.getByRole("button", { name: "Kundennummer vergeben" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Dieser Kontakt existiert nicht mehr.");
   });
 });

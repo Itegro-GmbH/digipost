@@ -63,7 +63,7 @@ export function createEinvoiceRenderer(): InvoiceRenderer {
         // redistribution, decisions/0079): the XML is still checked against EN 16931, which is
         // complete for this profile, and the library's `IF-WARN-100` saying so is expected.
         const result = await lib.generate(input, {
-          template: { template: "classic" },
+          template: { template: "classic", ...(options?.logo ? { logo: { data: options.logo.data, mime: options.logo.mime } } : {}) },
           ...(options?.watermark ? { watermark: options.watermark } : {}),
         });
         return { pdf: result.pdf, xml: result.xml, pageCount: result.meta.pages, totals: totalsOf(lib, input) };
@@ -71,6 +71,11 @@ export function createEinvoiceRenderer(): InvoiceRenderer {
         if (err instanceof lib.InvoiceError) throw new InvoiceValidationError(toViolations(err.violations));
         throw err;
       }
+    },
+
+    async checkLogo(logo) {
+      const lib = await loadLibrary();
+      return toViolations(lib.checkLogo({ data: logo.data, mime: logo.mime }));
     },
   };
 }

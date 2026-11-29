@@ -12,6 +12,7 @@ import { getRequestServices } from "@/persistence/composition/request-services";
 import { DOCUMENT_ERROR } from "@/persistence/use-cases/documents-use-cases";
 import { UseCaseError } from "@/persistence/use-cases/errors";
 import { INVOICE_ERROR, InvoiceInvalidError, type InvoiceDraftCheck } from "@/persistence/use-cases/invoices-use-cases";
+import type { InvoiceDraftContent } from "./core/types";
 import type { ActionResult } from "@/shared/action-result";
 
 import type { InvoiceActionErrorCode } from "./core/error-codes";
@@ -32,6 +33,8 @@ function mapUseCaseError(err: unknown): InvoiceActionErrorCode {
       code === INVOICE_ERROR.invoiceInvalid ||
       code === INVOICE_ERROR.alreadyCancelled ||
       code === INVOICE_ERROR.notCancellable ||
+      code === INVOICE_ERROR.buyerNameMissing ||
+      code === INVOICE_ERROR.buyerContactExists ||
       code === DOCUMENT_ERROR.quotaTotalExceeded ||
       code === DOCUMENT_ERROR.quotaMonthlyExceeded
     ) {
@@ -87,6 +90,31 @@ export async function deleteInvoiceDraftAction(input: unknown): Promise<InvoiceA
     await getRequestServices().invoices.deleteDraft(access.access.workspace.id, parsed.data.draftId);
     revalidatePath(LIST_PATH);
     return { status: "success", data: undefined };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** "Als Kontakt anlegen" (decisions/0079's "Logo and customer numbers"): the draft's freehand
+ * buyer becomes a contact (through `src/modules/contacts`), and the draft is linked to it, so the
+ * invoice gets a customer number at "Festschreiben". Creating a contact is a contact edit, which
+ * needs `documents.write` (the contacts module's own permission) on top of `invoices.manage`;
+ * both roles hold both today. */
+export async function createContactFromDraftBuyerAction(input: unknown): Promise<InvoiceActionResult<{ contactId: string; content: InvoiceDraftContent }>> {
+  const parsed = draftIdInputSchema.safeParse(input);
+  if (!parsed.success) return { status: "error", errorCode: "invalid_input" };
+  const access = await requirePermission(PERMISSIONS.invoicesManage);
+  if (access.status === "error") return { status: "error", errorCode: access.errorCode };
+  if (!access.access.permissions.includes(PERMISSIONS.documentsWrite)) return { status: "error", errorCode: "forbidden" };
+  try {
+    const result = await getRequestServices().invoices.createContactFromBuyer({
+      workspaceId: access.access.workspace.id,
+      draftId: parsed.data.draftId,
+      userId: access.access.user.id,
+    });
+    revalidatePath(LIST_PATH);
+    revalidatePath("/dashboard/contacts");
+    return { status: "success", data: result };
   } catch (err) {
     return fail(err);
   }

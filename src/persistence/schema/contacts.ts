@@ -75,11 +75,17 @@ export const contacts = pgTable(
     contactPerson: text(),
 
     // Relationship
+    /** OUR customer number AT this contact (a supplier), as printed on its mail; used by
+     * matching. Not the number we assign, see `ownCustomerNumber`. */
     customerNumber: text(),
     supplierNumber: text(),
     paymentTermsDays: integer(),
     relationType: text({ enum: CONTACT_RELATION_TYPES }),
     notes: text(),
+    /** The customer number WE assign to this contact (`K-00001`, decisions/0079's "Logo and
+     * customer numbers"): allocated from `contact_customer_number_sequences`, set once, never
+     * changed, never reused; unique per workspace. Never part of matching or extraction. */
+    ownCustomerNumber: text(),
 
     // Provenance / trust
     source: text({ enum: CONTACT_SOURCES }).notNull(),
@@ -105,6 +111,9 @@ export const contacts = pgTable(
     uniqueIndex("contacts_workspace_vat_normalized_key")
       .on(t.workspaceId, t.vatIdNormalized)
       .where(sql`${t.vatIdNormalized} is not null`),
+    uniqueIndex("contacts_workspace_own_customer_number_key")
+      .on(t.workspaceId, t.ownCustomerNumber)
+      .where(sql`${t.ownCustomerNumber} is not null`),
     // Not unique (see header comment) - only an index, for `pickBestMatch`'s rule-3 lookup.
     index("contacts_workspace_iban_normalized_idx").on(t.workspaceId, t.ibanNormalized),
     index("contacts_workspace_name_normalized_postal_idx").on(t.workspaceId, t.nameNormalized, t.postalCode),
@@ -184,4 +193,21 @@ export const contactChangeProposals = pgTable(
     index("contact_change_proposals_workspace_status_idx").on(t.workspaceId, t.status),
     index("contact_change_proposals_contact_idx").on(t.contactId),
   ],
+);
+
+/** The counter behind `contacts.own_customer_number` (decisions/0079's "Logo and customer
+ * numbers"): one row per workspace, `last_value` the last number handed out. Incremented with
+ * `insert ... on conflict do update ... returning` inside the transaction that sets the number
+ * on the contact, so the row stays locked until that transaction commits and a rollback hands
+ * the number back. Unlike invoice numbers, a gap would be harmless (a customer number is no
+ * GoBD record); it only must never repeat, which the counter guarantees. */
+export const contactCustomerNumberSequences = pgTable(
+  "contact_customer_number_sequences",
+  {
+    workspaceId: uuid()
+      .primaryKey()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    lastValue: integer().notNull(),
+  },
+  (t) => [check("contact_customer_number_sequences_last_value_check", sql`${t.lastValue} >= 1`)],
 );

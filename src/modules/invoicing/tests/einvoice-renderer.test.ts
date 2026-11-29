@@ -1,6 +1,8 @@
 // The real `@itegro/einvoice` adapter (decisions/0079-outgoing-invoices.md): no fake, the library
 // runs in-process without network access. Also proves that Digipost's own inbox reader
 // (`extractZugferdInvoiceFields`) understands what Digipost issues.
+import { crc32, deflateSync } from "node:zlib";
+
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { extractZugferdInvoiceFields } from "@/modules/documents";
@@ -88,5 +90,66 @@ describe("createEinvoiceRenderer", () => {
     expect(result.violations.length).toBeGreaterThan(0);
     expect(result.violations.some((violation) => violation.path.startsWith("buyer"))).toBe(true);
     await expect(renderer.render(broken)).rejects.toBeInstanceOf(InvoiceValidationError);
+  }, 60_000);
+});
+
+/** A real, decodable PNG of `size` x `size` RGB pixels in one colour (signature, IHDR, IDAT,
+ * IEND, each chunk with its CRC), so react-pdf can actually draw it. */
+function solidPng(size: number, rgb: [number, number, number]): Uint8Array {
+  const chunk = (type: string, data: Buffer) => {
+    const typeAndData = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(typeAndData));
+    return Buffer.concat([length, typeAndData, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(size, 0);
+  header.writeUInt32BE(size, 4);
+  header[8] = 8; // bit depth
+  header[9] = 2; // colour type RGB
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: size }, () => rgb).flat())]);
+  const pixels = deflateSync(Buffer.concat(Array.from({ length: size }, () => row)));
+  return new Uint8Array(
+    Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), chunk("IDAT", pixels), chunk("IEND", Buffer.alloc(0))]),
+  );
+}
+
+describe("createEinvoiceRenderer: logo and customer number (decisions/0079's \"Logo and customer numbers\")", () => {
+  const input = buildInvoiceInput({ number: "2026-0004", issueDate: "2026-11-05", seller: SELLER, content: CONTENT, buyerCustomerNumber: "K-00001" });
+  const logo = { data: solidPng(16, [200, 30, 30]), mime: "image/png" as const };
+
+  it("carries the customer number as the buyer identifier (BT-46) in the XML", async () => {
+    const rendered = await renderer.render(input);
+    const buyerParty = /<ram:BuyerTradeParty>([\s\S]*?)<\/ram:BuyerTradeParty>/.exec(rendered.xml)?.[1] ?? "";
+    expect(buyerParty).toContain("<ram:ID>K-00001</ram:ID>");
+  }, 60_000);
+
+  it("prints the customer number in the classic template's info block as \"Kundennummer\"", async () => {
+    // The PDF's text is subset-encoded, so the check reads the template's own view model, the
+    // exact rows the `classic` template draws.
+    const lib = await import("@itegro/einvoice");
+    const viewModel = lib.toViewModel(lib.calculate(lib.normalize(input)));
+    expect(viewModel.infoRows).toContainEqual({ label: "Kundennummer", value: "K-00001" });
+  });
+
+  it("accepts a PNG logo, and re-renders byte-identically with the same logo, differently with another", async () => {
+    expect(await renderer.checkLogo(logo)).toEqual([]);
+    const [a, b, without, other] = await Promise.all([
+      renderer.render(input, { logo }),
+      renderer.render(input, { logo: { data: new Uint8Array(logo.data), mime: "image/png" } }),
+      renderer.render(input),
+      renderer.render(input, { logo: { data: solidPng(16, [30, 30, 200]), mime: "image/png" } }),
+    ]);
+    expect(Buffer.from(a.pdf).equals(Buffer.from(b.pdf))).toBe(true);
+    expect(Buffer.from(a.pdf).equals(Buffer.from(without.pdf))).toBe(false);
+    expect(Buffer.from(a.pdf).equals(Buffer.from(other.pdf))).toBe(false);
+  }, 60_000);
+
+  it("rejects a logo whose bytes do not match its type (IF-TEMPLATE-002)", async () => {
+    const violations = await renderer.checkLogo({ data: logo.data, mime: "image/jpeg" });
+    expect(violations.map((violation) => violation.rule)).toEqual(["IF-TEMPLATE-002"]);
+    await expect(renderer.render(input, { logo: { data: logo.data, mime: "image/jpeg" } })).rejects.toBeInstanceOf(InvoiceValidationError);
   }, 60_000);
 });

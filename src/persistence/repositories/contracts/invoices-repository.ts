@@ -7,12 +7,16 @@
 import type { InferSelectModel } from "drizzle-orm";
 import type { InvoiceInput } from "@itegro/einvoice";
 
-import type { InvoiceEventKind, InvoiceType } from "@/modules/invoicing";
-import type { invoiceDrafts, invoiceEvents, invoices } from "@/persistence/schema/invoices";
+import type { InvoiceEventKind, InvoiceLogoMime, InvoiceType } from "@/modules/invoicing";
+import type { invoiceDrafts, invoiceEvents, invoices, invoiceSettings } from "@/persistence/schema/invoices";
 
 export type InvoiceDraftRow = InferSelectModel<typeof invoiceDrafts>;
 export type InvoiceRow = InferSelectModel<typeof invoices>;
 export type InvoiceEventRow = InferSelectModel<typeof invoiceEvents>;
+export type InvoiceSettingsRow = InferSelectModel<typeof invoiceSettings>;
+
+/** Where a logo's bytes live, as recorded on `invoice_settings` and frozen on `invoices`. */
+export type StoredInvoiceLogo = { storageKey: string; sha256: string; mime: InvoiceLogoMime };
 
 export type CreateInvoiceRow = {
   id: string;
@@ -30,11 +34,14 @@ export type CreateInvoiceRow = {
   grossCents: number;
   buyerName: string;
   contactId: string | null;
+  buyerCustomerNumber: string | null;
   einvoiceInput: InvoiceInput;
   pdfStorageKey: string;
   xmlStorageKey: string;
   pdfSha256: string;
   xmlSha256: string;
+  /** The logo in effect at issue time, frozen with the invoice; `null` when none was set. */
+  logo: StoredInvoiceLogo | null;
   documentId: string | null;
   createdByUserId: string | null;
   createdByEmail: string | null;
@@ -85,4 +92,10 @@ export interface InvoiceRepository {
   insertEvent(row: CreateInvoiceEventRow): Promise<void>;
   /** Oldest first. */
   listEvents(workspaceId: string, invoiceId: string): Promise<InvoiceEventRow[]>;
+
+  /** The workspace's current invoice logo, or `null` when none is set. */
+  findLogo(workspaceId: string): Promise<StoredInvoiceLogo | null>;
+  /** Sets (`logo`) or removes (`null`) the workspace's current invoice logo. Touches only
+   * `invoice_settings`: an issued invoice keeps the logo it recorded. */
+  setLogo(workspaceId: string, logo: StoredInvoiceLogo | null): Promise<void>;
 }

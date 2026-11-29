@@ -43,6 +43,12 @@ export const getInvoiceProjection = cache(async (workspaceId: string, invoiceId:
   return getRequestServices().invoices.getInvoice(workspaceId, invoiceId);
 });
 
+/** "Logo auf Rechnungen" on `/dashboard/settings/company`: whether a logo is set (its hash
+ * versions the preview URL), without reading the image itself. */
+export const getInvoiceLogoInfoProjection = cache(async (workspaceId: string): Promise<{ sha256: string; mime: string } | null> => {
+  return getRequestServices().invoices.getLogoInfo(workspaceId);
+});
+
 /** The workspace deletion's danger zone: how many invoices the admin must confirm they kept. */
 export const countIssuedInvoicesProjection = cache(async (workspaceId: string): Promise<number> => {
   return getRequestServices().invoices.countIssued(workspaceId);

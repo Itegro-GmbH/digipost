@@ -15,6 +15,7 @@ import { COMPARABLE_CONTACT_FIELDS, type ComparableContactField, type ContactRel
 import type { ContactActionErrorCode } from "./core/error-codes";
 import {
   acceptProposalInputSchema,
+  assignOwnCustomerNumberInputSchema,
   deleteContactInputSchema,
   manualContactCreateSchema,
   markContactAsOwnBankInputSchema,
@@ -173,6 +174,28 @@ export async function verifyContactAction(input: unknown): Promise<ActionResult<
     });
     revalidateContact(contact.id);
     return { status: "success", data: { id: contact.id } };
+  } catch (err) {
+    return { status: "error", errorCode: mapUseCaseError(err) };
+  }
+}
+
+/** "Kundennummer vergeben" (decisions/0079's "Logo and customer numbers"): gives the contact
+ * the workspace's next customer number (`K-00001`), or keeps the one it has. A contact edit like
+ * any other, so `documents.write` like the rest of this file. */
+export async function assignOwnCustomerNumberAction(input: unknown): Promise<ActionResult<{ ownCustomerNumber: string }, ContactActionErrorCode>> {
+  const parsed = assignOwnCustomerNumberInputSchema.safeParse(input);
+  if (!parsed.success) return { status: "error", errorCode: "invalid_input" };
+
+  const access = await requirePermission(CONTACTS_PERMISSION);
+  if (access.status === "error") return { status: "error", errorCode: access.errorCode };
+
+  try {
+    const ownCustomerNumber = await getRequestServices().contacts.assignOwnCustomerNumber({
+      workspaceId: access.access.workspace.id,
+      contactId: parsed.data.contactId,
+    });
+    revalidateContact(parsed.data.contactId);
+    return { status: "success", data: { ownCustomerNumber } };
   } catch (err) {
     return { status: "error", errorCode: mapUseCaseError(err) };
   }

@@ -22,7 +22,9 @@ Maintenance triggers:
 - The `notFound()`-returns-200 Next.js streaming behavior this ADR documents as an accepted
   limitation is ever actually fixed
 - A future phase reconsiders the 4 MB structured-upload cap or the unindexed transaction search
-Last verified: 2026-09-20, F5 (hardening)
+Last verified: 2026-11-29, decisions/0079-outgoing-invoices.md's "Logo and customer numbers":
+`invoice_settings` and `contact_customer_number_sequences` joined the cascade list. Previously
+2026-09-20, F5 (hardening)
 
 ## Status
 Accepted
@@ -115,7 +117,13 @@ that test. Extended by decisions/0077-arbiter-answer-cache.md: `payment_arbiter_
 uuid not null ... on delete cascade`) joined this list and that test. `invoices` and
 `invoice_events` are append-only (a trigger refuses every UPDATE/DELETE); this cascade is the one
 DELETE that trigger lets through, and `WorkspaceUseCases.deleteWorkspace` requires the admin's
-confirmation that every issued invoice was downloaded before it runs.
+confirmation that every issued invoice was downloaded before it runs. Extended by
+decisions/0079-outgoing-invoices.md's "Logo and customer numbers" (2026-11-29, migration
+`0035_jazzy_gateway.sql`): `invoice_settings` (owner `src/modules/invoicing`) and
+`contact_customer_number_sequences` (owner `src/modules/contacts`), both keyed by `workspace_id
+uuid primary key ... on delete cascade`, joined this list and that test. The invoice logo objects
+live under the workspace prefix (`workspaces/<id>/invoice-logos/`), so the storage sweep below
+removes them with everything else.
 
 **Storage cleanup: synchronous best-effort plus a durable retry job.** `ObjectStorage` gained
 `listObjects(prefix)` and `deleteObjects(keys)` (paginated `ListObjectsV2`/batched

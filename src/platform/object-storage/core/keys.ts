@@ -57,6 +57,21 @@ export function invoiceFileKey(input: { workspaceId: string; invoiceId: string; 
   return `workspaces/${workspaceId}/invoices/${invoiceId}/${input.format === "pdf" ? "invoice.pdf" : "factur-x.xml"}`;
 }
 
+const SHA256_RE = /^[0-9a-f]{64}$/;
+
+/** decisions/0079-outgoing-invoices.md ("Logo and customer numbers"):
+ * `workspaces/<workspaceId>/invoice-logos/<sha256>.<extension>`, the company logo printed on
+ * invoices. Content-addressed: the same bytes always get the same key and different bytes a
+ * different one, so an object here is never overwritten, and an issued invoice that recorded
+ * this key (plus the hash) keeps re-rendering with exactly the logo it was issued with, however
+ * often the workspace replaces its logo afterwards. `sha256` must be the lowercase hex digest. */
+export function invoiceLogoKey(input: { workspaceId: string; sha256: string; extension: "png" | "jpg" }): string {
+  const workspaceId = assertUuid("workspaceId", input.workspaceId);
+  if (!SHA256_RE.test(input.sha256)) throw new InvalidObjectKeySegmentError("sha256", input.sha256);
+  const extension = assertExtension(input.extension);
+  return `workspaces/${workspaceId}/invoice-logos/${input.sha256}.${extension}`;
+}
+
 /** F5 (workspace deletion, decisions/0027-hardening-and-deletion.md): every object this
  * workspace ever owns lives under this one prefix (the key layout's own leading segment,
  * decisions/0012-object-storage.md), so listing and deleting everything under it removes

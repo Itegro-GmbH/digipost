@@ -4,9 +4,11 @@ Document type: decision
 Lifecycle: active
 Owner: src/modules/invoicing
 Scope: `/dashboard/invoices/**`, `GET /api/invoices/[id]/file`, `GET /api/invoices/drafts/[id]/preview`,
-`GET /api/invoices/export`, the tables `invoice_drafts`, `invoice_number_sequences`, `invoices`,
-`invoice_events` (migrations 0026 and 0027), `DocumentUseCases.createForIssuedInvoice`, and the
-invoice confirmation of `WorkspaceUseCases.deleteWorkspace`
+`GET /api/invoices/export`, `/api/invoices/logo`, the tables `invoice_drafts`,
+`invoice_number_sequences`, `invoices`, `invoice_events`, `invoice_settings` (migrations 0026, 0027
+and 0035), `DocumentUseCases.createForIssuedInvoice`, the invoice confirmation of
+`WorkspaceUseCases.deleteWorkspace`, and our own customer numbers on contacts
+(`contacts.own_customer_number`, `contact_customer_number_sequences`, owner `src/modules/contacts`)
 Canonical responsibility: Active source for how Digipost issues and cancels its users' own
 invoices, how they are numbered, and why an issued invoice can never be changed
 Maintenance triggers:
@@ -15,7 +17,9 @@ Maintenance triggers:
 - The number format, the issue-date rule, or the cancellation type code changes
 - A new write path touches `invoices` or `invoice_events`
 - German VAT or GoBD requirements for invoices change
-Last verified: 2026-11-05, initial version, against `src/modules/invoicing/**`,
+Last verified: 2026-11-29, added "Logo and customer numbers" (migration `0035_jazzy_gateway.sql`,
+`src/modules/invoicing/core/logo.ts`, `src/modules/contacts/core/own-customer-number.ts`, the
+tests named there). Previously 2026-11-05, initial version, against `src/modules/invoicing/**`,
 `src/persistence/use-cases/invoices-use-cases.ts`, `src/persistence/schema/invoices.ts`,
 `src/persistence/sql/invoices_append_only/invoices_append_only.sql`, migrations
 `0026_lucky_zarek.sql` and `0027_invoices_append_only.sql`, and the tests named under
@@ -127,6 +131,94 @@ Design decisions that follow from them:
   (`outputFileTracingIncludes` for `/dashboard/invoices/**` and `/api/invoices/**`): the
   library computes those paths at runtime. The first render in a fresh function loads the rule
   sets (a few seconds, about 200 MB); Vercel's default function memory suffices.
+
+## Logo and customer numbers
+
+Added 2026-11-29, before the first real outgoing invoice. User decisions: a per-workspace company
+logo on invoices, and customer numbers we assign ourselves, printed on every invoice to a saved
+contact. `@itegro/einvoice` is used exactly as published (0.1.0); nothing in the package is
+patched or forked.
+
+**The logo.**
+
+- An admin uploads it on "Firmendaten" (`/dashboard/settings/company`), where the seller data
+  every invoice prints is edited too (`company_profile.manage`). PNG or JPEG, at most 2 MB, the
+  library's own limits (`LOGO_MAX_BYTES`, `LOGO_MIME_TYPES`): the type is decided by the file's
+  magic bytes (`core/logo.ts`, `validateInvoiceLogo`), never by its name or declared type, and
+  then by the library's own `checkLogo` through the renderer port, which also refuses what magic
+  bytes cannot tell (a CMYK JPEG, which PDF/A-3 refuses, `IF-TEMPLATE-002`). SVG is not
+  supported by the library and not offered. Upload, replacement and removal go through a route
+  handler (`/api/invoices/logo`, `GET`/`POST`/`DELETE`) rather than a Server Action, whose body
+  is capped at 1 MB by default; the body is read with a hard byte cap like `POST /api/documents`.
+- The `classic` template draws it top right; that position is accepted as it is.
+- Storage: `workspaces/<id>/invoice-logos/<sha256>.<png|jpg>` (`invoiceLogoKey`), content
+  addressed. The same bytes always land on the same key and different bytes on a different one,
+  so an object there is never overwritten. The current logo is a row in `invoice_settings`
+  (owner `src/modules/invoicing`, one per workspace, mutable, cascading from `workspaces.id`):
+  key, SHA-256, MIME type. Replacing or removing the logo only changes that row; the objects are
+  kept for as long as the workspace exists, because issued invoices may point at them (they are
+  small, and the workspace deletion's storage sweep removes them with everything else).
+- GoBD, reproducibility: the stored input alone no longer re-renders the archived PDF once a
+  logo is printed, so the issuing transaction reads the logo in effect (checking the object's
+  bytes against the recorded hash, and refusing to issue on a mismatch), renders with it, and
+  freezes key, SHA-256 and MIME type on the invoice row at INSERT (`invoices.logo_storage_key`,
+  `logo_sha256`, `logo_mime`, nullable, all three or none, a check constraint). Together with
+  `einvoice_input` that is the complete record: the library renders the same input with the
+  same logo bytes byte-identically (verified by a test). There is no update path for these
+  columns; the append-only trigger of migration 0027 covers them like every other column, since
+  it refuses UPDATE on the whole row. A draft preview renders with the current logo; a
+  cancellation prints the logo in effect on its own issue day, not the original's.
+
+**Customer numbers.**
+
+- `contacts.customer_number` keeps its meaning: OUR customer number AT a supplier, read from
+  incoming mail and used in matching. The number WE assign is a separate column,
+  `contacts.own_customer_number` (owner `src/modules/contacts`), unique per workspace (partial
+  unique index where not null), never part of matching, extraction or the manual form.
+- Format `K-00001`: the prefix and the workspace's own counter, five digits zero-padded, one
+  counter per workspace, not per year (a sixth digit simply follows). The counter is
+  `contact_customer_number_sequences` (one row per workspace, cascading from `workspaces.id`),
+  incremented with `insert ... on conflict do update ... returning` inside the transaction that
+  sets the number, the same pattern as `allocateSequence`. A rolled-back transaction hands its
+  value back; a gap would be harmless anyway (a customer number is not a GoBD record), but a
+  number must never repeat, and it does not: once assigned it never changes, a deleted
+  contact's number is retired with it, and a merge moves a source's number onto a target
+  without one and otherwise retires it.
+- It is assigned automatically at "Festschreiben" for a draft whose buyer was picked from (or
+  saved as) a contact without one yet, inside the issuing transaction, through
+  `ContactUseCases.assignOwnCustomerNumberWithin`; invoicing never writes contacts itself. It
+  can also be assigned by hand on the contact's page ("Kundennummer vergeben", `documents.write`
+  like every other contact edit). Both paths lock the contact row first, so two concurrent
+  assignments end with one number.
+- A freehand buyer gets none; finalizing stays allowed. The editor says so and offers "Als
+  Kontakt anlegen", which creates a contact from the saved buyer data through
+  `ContactUseCases.createManual` (relation type customer) and links the draft to it. If a contact
+  with the same VAT id already exists, it refuses (`buyer_contact_exists`) and asks the user to
+  pick that one. It needs `documents.write` on top of `invoices.manage` (both roles hold both).
+- On the invoice: the number goes into the buyer identifier, `buyer.id` of the library's input,
+  EN 16931 BT-46 (`BuyerTradeParty/ID` in the CII XML), and it is snapshotted on the row
+  (`invoices.buyer_customer_number`). The library's `classic` template prints BT-46 in the info
+  block as "Kundennummer", so no workaround was needed; the buyer reference (BT-10) and the notes
+  stay free for the user. A cancellation keeps the original's number, since it is built from the
+  original's stored input. The editor's contact picker and the contact page show the number.
+
+Consequences: an issued invoice now references a logo object by key; deleting that object by
+hand would make its PDF impossible to re-render from the record (the archived PDF itself and its
+hash are unaffected). Nothing in the application deletes it while the workspace exists. The
+logo, like the invoice files, is not sent anywhere by Digipost.
+
+Verification: `src/modules/invoicing/tests/logo.test.ts` (magic bytes, the 2 MiB limit),
+`einvoice-input.test.ts` (BT-46, kept on the cancellation), `einvoice-renderer.test.ts` (the real
+library: BT-46 in the XML, the "Kundennummer" row, a PNG logo accepted and re-rendered
+byte-identically, a wrong MIME type refused), `src/persistence/tests/invoices-use-cases.test.ts`
+(the number assigned at finalizing and handed back on rollback, a freehand buyer without one,
+"Als Kontakt anlegen", the logo frozen per invoice and unaffected by a later replacement, the
+hash check, the upload's refusals), `src/modules/contacts/tests/own-customer-number.test.ts`,
+`src/persistence/tests/contacts-use-cases.test.ts`, the DB tests
+`invoices-repository.db.test.ts` (the snapshot columns, their check constraint, the settings row,
+the trigger refusing an UPDATE of them) and `contacts-repository.db.test.ts` (counter, unique
+index, concurrency), the workspace cascade test, and `tests/e2e/invoices.spec.ts` (upload, "Als
+Kontakt anlegen", `K-00001` on the issued invoice and the contact).
 
 ## Consequences
 

@@ -5,7 +5,7 @@ import { alias } from "drizzle-orm/pg-core";
 
 import type { DbExecutor } from "@/persistence/foundation/db-types";
 import type { InvoiceRepository } from "@/persistence/repositories/contracts/invoices-repository";
-import { invoiceDrafts, invoiceEvents, invoiceNumberSequences, invoices } from "@/persistence/schema/invoices";
+import { invoiceDrafts, invoiceEvents, invoiceNumberSequences, invoices, invoiceSettings } from "@/persistence/schema/invoices";
 
 export function createDrizzleInvoiceRepository(db: DbExecutor): InvoiceRepository {
   const cancellation = alias(invoices, "cancellation");
@@ -82,8 +82,11 @@ export function createDrizzleInvoiceRepository(db: DbExecutor): InvoiceRepositor
       return row.lastValue;
     },
 
-    async insertInvoice(row) {
-      const [inserted] = await db.insert(invoices).values(row).returning();
+    async insertInvoice({ logo, ...row }) {
+      const [inserted] = await db
+        .insert(invoices)
+        .values({ ...row, logoStorageKey: logo?.storageKey ?? null, logoSha256: logo?.sha256 ?? null, logoMime: logo?.mime ?? null })
+        .returning();
       if (!inserted) throw new Error("insert into invoices returned no row");
       return inserted;
     },
@@ -134,5 +137,19 @@ export function createDrizzleInvoiceRepository(db: DbExecutor): InvoiceRepositor
         .from(invoiceEvents)
         .where(and(eq(invoiceEvents.workspaceId, workspaceId), eq(invoiceEvents.invoiceId, invoiceId)))
         .orderBy(asc(invoiceEvents.createdAt)),
+
+    async findLogo(workspaceId) {
+      const [row] = await db.select().from(invoiceSettings).where(eq(invoiceSettings.workspaceId, workspaceId)).limit(1);
+      if (!row?.logoStorageKey || !row.logoSha256 || !row.logoMime) return null;
+      return { storageKey: row.logoStorageKey, sha256: row.logoSha256, mime: row.logoMime };
+    },
+
+    async setLogo(workspaceId, logo) {
+      const values = { logoStorageKey: logo?.storageKey ?? null, logoSha256: logo?.sha256 ?? null, logoMime: logo?.mime ?? null, updatedAt: new Date() };
+      await db
+        .insert(invoiceSettings)
+        .values({ workspaceId, ...values })
+        .onConflictDoUpdate({ target: invoiceSettings.workspaceId, set: values });
+    },
   };
 }

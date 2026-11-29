@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { documentOriginalKey, documentSearchableKey, InvalidObjectKeySegmentError, workspaceStoragePrefix } from "../index";
+import { documentOriginalKey, documentSearchableKey, InvalidObjectKeySegmentError, invoiceLogoKey, workspaceStoragePrefix } from "../index";
 
 const WORKSPACE_ID = "11111111-1111-4111-8111-111111111111";
 const DOCUMENT_ID = "22222222-2222-4222-8222-222222222222";
@@ -80,5 +80,20 @@ describe("workspaceStoragePrefix (F5, decisions/0027-hardening-and-deletion.md)"
 
   it("rejects a non-UUID workspace id", () => {
     expect(() => workspaceStoragePrefix("../etc")).toThrow(InvalidObjectKeySegmentError);
+  });
+});
+
+describe("invoiceLogoKey", () => {
+  const SHA = "a".repeat(64);
+
+  it("builds the content-addressed layout under the workspace prefix", () => {
+    expect(invoiceLogoKey({ workspaceId: WORKSPACE_ID, sha256: SHA, extension: "png" })).toBe(`workspaces/${WORKSPACE_ID}/invoice-logos/${SHA}.png`);
+    expect(invoiceLogoKey({ workspaceId: WORKSPACE_ID, sha256: SHA, extension: "jpg" }).startsWith(workspaceStoragePrefix(WORKSPACE_ID))).toBe(true);
+  });
+
+  it("rejects anything but a lowercase hex SHA-256 and a UUID workspace id", () => {
+    expect(() => invoiceLogoKey({ workspaceId: WORKSPACE_ID, sha256: "../x", extension: "png" })).toThrow(InvalidObjectKeySegmentError);
+    expect(() => invoiceLogoKey({ workspaceId: WORKSPACE_ID, sha256: "A".repeat(64), extension: "png" })).toThrow(InvalidObjectKeySegmentError);
+    expect(() => invoiceLogoKey({ workspaceId: "nope", sha256: SHA, extension: "png" })).toThrow(InvalidObjectKeySegmentError);
   });
 });

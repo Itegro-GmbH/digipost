@@ -152,7 +152,9 @@ export type {
   InvoiceEventRow,
   InvoiceRepository,
   InvoiceRow,
+  InvoiceSettingsRow,
   InvoiceWithCounterpart,
+  StoredInvoiceLogo,
 } from "./invoices-repository";
 export type {
   BankAccountSourceRow,

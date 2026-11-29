@@ -106,7 +106,7 @@ export function createRequestServices() {
   // (every issued invoice also lands in the inbox, through `createForIssuedInvoice`, inside the
   // issuing transaction) and the `InvoiceRenderer` port bound to `@itegro/einvoice`, the same
   // lazy-singleton shape as `getObjectStorage()`.
-  const invoices = createInvoiceUseCases({ repos, uow, objectStorage, renderer: getInvoiceRenderer(), documents });
+  const invoices = createInvoiceUseCases({ repos, uow, objectStorage, renderer: getInvoiceRenderer(), documents, contacts });
 
   // decisions/0080-ledger-double-entry-bookkeeping.md: the ledger writes only its own tables and
   // reads the sources (bank accounts, transactions, settlement lines, documents, contacts,

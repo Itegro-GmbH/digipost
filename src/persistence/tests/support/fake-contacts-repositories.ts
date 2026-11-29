@@ -40,6 +40,7 @@ export function contactRow(overrides: Partial<ContactRow> & Pick<ContactRow, "wo
     paymentTermsDays: null,
     relationType: null,
     notes: null,
+    ownCustomerNumber: null,
     verifiedAt: null,
     verifiedByUserId: null,
     firstSeenDocumentId: null,
@@ -51,8 +52,13 @@ export function contactRow(overrides: Partial<ContactRow> & Pick<ContactRow, "wo
   };
 }
 
-export function createFakeContactRepository(seed: ContactRow[] = []): { repo: ContactRepository; state: ContactRow[] } {
+export function createFakeContactRepository(seed: ContactRow[] = []): {
+  repo: ContactRepository;
+  state: ContactRow[];
+  sequences: Map<string, number>;
+} {
   const rows = [...seed];
+  const sequences = new Map<string, number>();
 
   const repo: ContactRepository = {
     async create(input: CreateContactRow) {
@@ -68,7 +74,11 @@ export function createFakeContactRepository(seed: ContactRow[] = []): { repo: Co
       if (filter.q) {
         const q = filter.q.toLowerCase();
         items = items.filter(
-          (c) => c.name.toLowerCase().includes(q) || c.vatId?.toLowerCase().includes(q) || c.customerNumber?.toLowerCase().includes(q),
+          (c) =>
+            c.name.toLowerCase().includes(q) ||
+            c.vatId?.toLowerCase().includes(q) ||
+            c.customerNumber?.toLowerCase().includes(q) ||
+            c.ownCustomerNumber?.toLowerCase().includes(q),
         );
       }
       if (filter.relationType) items = items.filter((c) => c.relationType === filter.relationType);
@@ -96,9 +106,26 @@ export function createFakeContactRepository(seed: ContactRow[] = []): { repo: Co
       const [row] = rows.splice(index, 1);
       return row ?? null;
     },
+    async lockById(workspaceId, id) {
+      return rows.find((c) => c.id === id && c.workspaceId === workspaceId) ?? null;
+    },
+    async allocateOwnCustomerNumberSequence(workspaceId) {
+      const next = (sequences.get(workspaceId) ?? 0) + 1;
+      sequences.set(workspaceId, next);
+      return next;
+    },
+    async setOwnCustomerNumber(workspaceId, id, value) {
+      const row = rows.find((c) => c.id === id && c.workspaceId === workspaceId);
+      if (!row || row.ownCustomerNumber !== null) return null;
+      // The partial unique index on (workspace_id, own_customer_number).
+      if (rows.some((c) => c.workspaceId === workspaceId && c.ownCustomerNumber === value)) throw new Error("duplicate own customer number");
+      row.ownCustomerNumber = value;
+      row.updatedAt = new Date();
+      return row;
+    },
   };
 
-  return { repo, state: rows };
+  return { repo, state: rows, sequences };
 }
 
 export function createFakeDocumentContactRepository(

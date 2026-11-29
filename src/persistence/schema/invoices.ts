@@ -14,7 +14,7 @@
 // blocking the deletion of that user, contact or document. Those ids are kept as plain values
 // next to a snapshot of what the invoice needs (the actor's e-mail, the buyer's data).
 //
-// `invoice_drafts` and `invoice_number_sequences` are ordinary mutable tables: a draft has no
+// `invoice_drafts`, `invoice_number_sequences` and `invoice_settings` are ordinary mutable tables: a draft has no
 // number and was never sent, and the sequence row is the counter itself. Every table here
 // cascades from `workspaces.id` (decisions/0027-hardening-and-deletion.md's "Cascade
 // verification").
@@ -22,7 +22,7 @@ import { sql } from "drizzle-orm";
 import { check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import type { InvoiceInput } from "@itegro/einvoice";
 
-import { INVOICE_EVENT_KINDS, INVOICE_TYPES } from "@/modules/invoicing";
+import { INVOICE_EVENT_KINDS, INVOICE_LOGO_MIME_TYPES, INVOICE_TYPES } from "@/modules/invoicing";
 
 import { user } from "./auth";
 import { contacts } from "./contacts";
@@ -90,11 +90,23 @@ export const invoices = pgTable(
     buyerName: text().notNull(),
     /** Plain value, no foreign key (see the header). */
     contactId: uuid(),
+    /** Snapshot of the customer number we assigned to the buyer (`K-00001`, owner
+     * `src/modules/contacts`), as printed on this invoice; also inside `einvoice_input` as the
+     * buyer identifier (BT-46). `null` for an invoice to a buyer that is not a saved contact. */
+    buyerCustomerNumber: text(),
     einvoiceInput: jsonb().$type<InvoiceInput>().notNull(),
     pdfStorageKey: text().notNull(),
     xmlStorageKey: text().notNull(),
     pdfSha256: text().notNull(),
     xmlSha256: text().notNull(),
+    /** The company logo printed on this invoice, frozen at issue time (decisions/0079's "Logo
+     * and customer numbers"): a content-addressed object key (`invoiceLogoKey`, which is never
+     * overwritten), its SHA-256 and MIME type. Together with `einvoice_input` this is what
+     * re-renders the archived PDF byte-identically; replacing the workspace's logo later
+     * changes nothing here. All three `null` when no logo was set. Written at INSERT only. */
+    logoStorageKey: text(),
+    logoSha256: text(),
+    logoMime: text({ enum: INVOICE_LOGO_MIME_TYPES }),
     /** The inbox document created with it (`src/modules/documents`). Plain value, no foreign
      * key: the document may be deleted from the inbox, the invoice stays. */
     documentId: uuid(),
@@ -113,6 +125,10 @@ export const invoices = pgTable(
       sql`(${t.type} = 'cancellation' and ${t.cancelsInvoiceId} is not null) or (${t.type} = 'invoice' and ${t.cancelsInvoiceId} is null)`,
     ),
     check("invoices_sequence_check", sql`${t.sequence} >= 1`),
+    check(
+      "invoices_logo_check",
+      sql`(${t.logoStorageKey} is null and ${t.logoSha256} is null and ${t.logoMime} is null) or (${t.logoStorageKey} is not null and ${t.logoSha256} is not null and ${t.logoMime} in ('image/png', 'image/jpeg'))`,
+    ),
   ],
 );
 
@@ -135,4 +151,29 @@ export const invoiceEvents = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("invoice_events_invoice_idx").on(t.workspaceId, t.invoiceId, t.createdAt)],
+);
+
+/** The workspace's invoice settings (decisions/0079's "Logo and customer numbers"): today only
+ * the company logo printed on drafts, previews and every invoice issued from now on. An
+ * ordinary mutable row, at most one per workspace: replacing or removing the logo here never
+ * touches an issued invoice, which keeps its own frozen copy (`invoices.logo_*`). The object
+ * behind `logo_storage_key` is content-addressed and never overwritten or deleted while the
+ * workspace exists, because issued invoices may still point at it. */
+export const invoiceSettings = pgTable(
+  "invoice_settings",
+  {
+    workspaceId: uuid()
+      .primaryKey()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    logoStorageKey: text(),
+    logoSha256: text(),
+    logoMime: text({ enum: INVOICE_LOGO_MIME_TYPES }),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "invoice_settings_logo_check",
+      sql`(${t.logoStorageKey} is null and ${t.logoSha256} is null and ${t.logoMime} is null) or (${t.logoStorageKey} is not null and ${t.logoSha256} is not null and ${t.logoMime} in ('image/png', 'image/jpeg'))`,
+    ),
+  ],
 );
