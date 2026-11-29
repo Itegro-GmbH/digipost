@@ -119,6 +119,12 @@ export function InvoiceDetailClient({ invoice }: { invoice: IssuedInvoiceView })
               <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
                 <dt className="text-muted-foreground">{t("buyer")}</dt>
                 <dd>{invoice.buyerName}</dd>
+                {invoice.buyerCustomerNumber ? (
+                  <>
+                    <dt className="text-muted-foreground">{t("customerNumber")}</dt>
+                    <dd className="font-mono">{invoice.buyerCustomerNumber}</dd>
+                  </>
+                ) : null}
                 <dt className="text-muted-foreground">{t("issueDate")}</dt>
                 <dd>{formatIsoDate(invoice.issueDate)}</dd>
                 {invoice.dueDate ? (

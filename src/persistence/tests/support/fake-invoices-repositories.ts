@@ -2,9 +2,15 @@
 // src/modules/invoicing (decisions/0079-outgoing-invoices.md). Like the real tables it offers no
 // way to change or remove an issued row. `snapshot`/`restore` let a test's Unit of Work roll the
 // fake back when a transaction throws, the way Postgres would.
-import type { InvoiceDraftRow, InvoiceEventRow, InvoiceRepository, InvoiceRow } from "@/persistence/repositories/contracts";
+import type { InvoiceDraftRow, InvoiceEventRow, InvoiceRepository, InvoiceRow, StoredInvoiceLogo } from "@/persistence/repositories/contracts";
 
-type State = { drafts: InvoiceDraftRow[]; invoices: InvoiceRow[]; events: InvoiceEventRow[]; sequences: Map<string, number> };
+type State = {
+  drafts: InvoiceDraftRow[];
+  invoices: InvoiceRow[];
+  events: InvoiceEventRow[];
+  sequences: Map<string, number>;
+  logos: Map<string, StoredInvoiceLogo>;
+};
 
 export function createFakeInvoiceRepository(): {
   repo: InvoiceRepository;
@@ -12,7 +18,7 @@ export function createFakeInvoiceRepository(): {
   snapshot(): State;
   restore(snapshot: State): void;
 } {
-  const state: State = { drafts: [], invoices: [], events: [], sequences: new Map() };
+  const state: State = { drafts: [], invoices: [], events: [], sequences: new Map(), logos: new Map() };
 
   function withCounterpart(row: InvoiceRow) {
     const cancellation = state.invoices.find((other) => other.workspaceId === row.workspaceId && other.cancelsInvoiceId === row.id) ?? null;
@@ -51,9 +57,9 @@ export function createFakeInvoiceRepository(): {
       state.sequences.set(key, next);
       return next;
     },
-    async insertInvoice(input) {
+    async insertInvoice({ logo, ...input }) {
       if (state.invoices.some((row) => row.workspaceId === input.workspaceId && row.number === input.number)) throw new Error("duplicate invoice number");
-      const row: InvoiceRow = { ...input, createdAt: new Date() };
+      const row: InvoiceRow = { ...input, logoStorageKey: logo?.storageKey ?? null, logoSha256: logo?.sha256 ?? null, logoMime: logo?.mime ?? null, createdAt: new Date() };
       state.invoices.push(row);
       return row;
     },
@@ -86,6 +92,13 @@ export function createFakeInvoiceRepository(): {
     async listEvents(workspaceId, invoiceId) {
       return state.events.filter((row) => row.workspaceId === workspaceId && row.invoiceId === invoiceId);
     },
+    async findLogo(workspaceId) {
+      return state.logos.get(workspaceId) ?? null;
+    },
+    async setLogo(workspaceId, logo) {
+      if (logo) state.logos.set(workspaceId, logo);
+      else state.logos.delete(workspaceId);
+    },
   };
 
   return {
@@ -96,6 +109,7 @@ export function createFakeInvoiceRepository(): {
       invoices: [...state.invoices],
       events: [...state.events],
       sequences: new Map(state.sequences),
+      logos: new Map(state.logos),
     }),
     restore(snapshot) {
       state.drafts.splice(0, state.drafts.length, ...snapshot.drafts);
@@ -103,6 +117,8 @@ export function createFakeInvoiceRepository(): {
       state.events.splice(0, state.events.length, ...snapshot.events);
       state.sequences.clear();
       for (const [key, value] of snapshot.sequences) state.sequences.set(key, value);
+      state.logos.clear();
+      for (const [key, value] of snapshot.logos) state.logos.set(key, value);
     },
   };
 }

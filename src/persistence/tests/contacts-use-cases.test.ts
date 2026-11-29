@@ -41,7 +41,7 @@ function buildUseCases(options: {
   const uow: UnitOfWork = { transaction: (work) => work(repos) };
 
   const useCases = createContactUseCases({ repos, uow, now: options.now });
-  return { useCases, contactState: contactRepo.state, linkState: documentContactRepo.state, proposalState: proposalRepo.state };
+  return { useCases, repos, contactState: contactRepo.state, linkState: documentContactRepo.state, proposalState: proposalRepo.state };
 }
 
 describe("upsertFromExtraction", () => {
@@ -663,5 +663,63 @@ describe("replaceDocumentLinks", () => {
     expect(linkedContact?.name).toBe("Beispielkunde Nord eGbR");
     expect(contactState.some((c) => c.name === "Musterfirma")).toBe(false);
     expect(contactState.some((c) => c.name === "MUSTERBANK PAYMENTS")).toBe(false);
+  });
+});
+
+describe("own customer numbers (decisions/0079's \"Logo and customer numbers\")", () => {
+  const base = { workspaceId: WORKSPACE_ID, source: "manual" as const };
+
+  it("assigns K-00001, K-00002 in order and keeps a contact's number on a second call", async () => {
+    const a = contactRow({ ...base, name: "A GmbH", nameNormalized: "a" });
+    const b = contactRow({ ...base, name: "B GmbH", nameNormalized: "b" });
+    const { useCases, contactState } = buildUseCases({ contacts: [a, b] });
+
+    expect(await useCases.assignOwnCustomerNumber({ workspaceId: WORKSPACE_ID, contactId: a.id })).toBe("K-00001");
+    expect(await useCases.assignOwnCustomerNumber({ workspaceId: WORKSPACE_ID, contactId: b.id })).toBe("K-00002");
+    expect(await useCases.assignOwnCustomerNumber({ workspaceId: WORKSPACE_ID, contactId: a.id })).toBe("K-00001");
+    expect(contactState.map((row) => row.ownCustomerNumber)).toEqual(["K-00001", "K-00002"]);
+    expect((await useCases.getById(WORKSPACE_ID, a.id)).ownCustomerNumber).toBe("K-00001");
+  });
+
+  it("never reuses a number after its contact was deleted", async () => {
+    const a = contactRow({ ...base, name: "A GmbH", nameNormalized: "a" });
+    const b = contactRow({ ...base, name: "B GmbH", nameNormalized: "b" });
+    const { useCases } = buildUseCases({ contacts: [a, b] });
+    await useCases.assignOwnCustomerNumber({ workspaceId: WORKSPACE_ID, contactId: a.id });
+    await useCases.deleteContact({ workspaceId: WORKSPACE_ID, contactId: a.id });
+    expect(await useCases.assignOwnCustomerNumber({ workspaceId: WORKSPACE_ID, contactId: b.id })).toBe("K-00002");
+  });
+
+  it("refuses a contact outside the workspace", async () => {
+    const other = contactRow({ workspaceId: "99999999-9999-9999-9999-999999999999", source: "manual", name: "Fremd", nameNormalized: "fremd" });
+    const { useCases, repos } = buildUseCases({ contacts: [other] });
+    await expect(useCases.assignOwnCustomerNumber({ workspaceId: WORKSPACE_ID, contactId: other.id })).rejects.toMatchObject({ code: CONTACT_ERROR.notFound });
+    expect(await useCases.assignOwnCustomerNumberWithin(repos, { workspaceId: WORKSPACE_ID, contactId: other.id })).toBeNull();
+  });
+
+  it("never touches the number on a manual edit or an extraction, and keeps it apart from customerNumber", async () => {
+    const a = contactRow({ ...base, name: "A GmbH", nameNormalized: "a", customerNumber: "4711" });
+    const { useCases, contactState } = buildUseCases({ contacts: [a] });
+    await useCases.assignOwnCustomerNumber({ workspaceId: WORKSPACE_ID, contactId: a.id });
+    await useCases.updateManual({ workspaceId: WORKSPACE_ID, actingUserId: USER_ID, contactId: a.id, name: "A GmbH", customerNumber: "0815" });
+    await useCases.upsertFromExtraction({ workspaceId: WORKSPACE_ID, documentId: DOCUMENT_ID, role: "sender", extracted: { name: "A GmbH", customerNumber: "0815" } });
+    expect(contactState[0]).toMatchObject({ ownCustomerNumber: "K-00001", customerNumber: "0815" });
+  });
+
+  it("moves the source's number onto a merge target without one, and keeps the target's own otherwise", async () => {
+    const source = contactRow({ ...base, name: "Quelle", nameNormalized: "quelle" });
+    const target = contactRow({ ...base, name: "Ziel", nameNormalized: "ziel" });
+    const { useCases } = buildUseCases({ contacts: [source, target] });
+    await useCases.assignOwnCustomerNumber({ workspaceId: WORKSPACE_ID, contactId: source.id });
+    const merged = await useCases.mergeContacts({ workspaceId: WORKSPACE_ID, sourceId: source.id, targetId: target.id });
+    expect(merged.ownCustomerNumber).toBe("K-00001");
+
+    const both = buildUseCases({
+      contacts: [contactRow({ ...base, id: source.id, name: "Quelle", nameNormalized: "quelle" }), contactRow({ ...base, id: target.id, name: "Ziel", nameNormalized: "ziel" })],
+    });
+    await both.useCases.assignOwnCustomerNumber({ workspaceId: WORKSPACE_ID, contactId: target.id });
+    await both.useCases.assignOwnCustomerNumber({ workspaceId: WORKSPACE_ID, contactId: source.id });
+    const kept = await both.useCases.mergeContacts({ workspaceId: WORKSPACE_ID, sourceId: source.id, targetId: target.id });
+    expect(kept.ownCustomerNumber).toBe("K-00001");
   });
 });

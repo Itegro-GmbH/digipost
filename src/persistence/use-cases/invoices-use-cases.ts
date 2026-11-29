@@ -18,8 +18,15 @@
 // since the alternative, numbering after rendering, would either leave gaps or print a number
 // that might never commit.
 //
+// Logo and customer number (decisions/0079's "Logo and customer numbers"): the issuing
+// transaction also reads the workspace's current logo (content-addressed object, hash checked)
+// and freezes it on the invoice row, and, for a draft whose buyer is a saved contact, has
+// `src/modules/contacts` assign that contact's customer number (`assignOwnCustomerNumberWithin`,
+// same transaction) and puts it into the input as the buyer identifier (BT-46).
+//
 // Neutral-Entrypoint-Regel (WEBAPP_TEMPLATE_SPEC.md §5.4): only `Repositories`/`UnitOfWork`, the
-// injected `ObjectStorage` and `InvoiceRenderer` ports, the sibling `DocumentUseCases`, and pure
+// injected `ObjectStorage` and `InvoiceRenderer` ports, the sibling `DocumentUseCases` and
+// `ContactUseCases`, and pure
 // logic from `@/modules/invoicing`/`@/modules/intake` neutral entrypoints. Every method takes the
 // caller's own resolved workspace id, never one from client input.
 import type { InvoiceInput } from "@itegro/einvoice";
@@ -37,7 +44,12 @@ import {
   invoiceFileName,
   InvoiceValidationError,
   issueDateFor,
+  logoExtension,
   missingSellerFields,
+  validateInvoiceLogo,
+  INVOICE_LOGO_ERRORS,
+  type InvoiceLogo,
+  type InvoiceLogoMime,
   parseStoredDraftContent,
   yearOfIsoDate,
   type InvoiceContactOption,
@@ -55,10 +67,11 @@ import {
   type SellerMissingField,
 } from "@/modules/invoicing";
 import { isDbError } from "@/persistence/foundation/db-errors";
-import type { InvoiceDraftRow, InvoiceWithCounterpart, Repositories, UnitOfWork, WorkspaceRow } from "@/persistence/repositories/contracts";
+import type { InvoiceDraftRow, InvoiceWithCounterpart, Repositories, StoredInvoiceLogo, UnitOfWork, WorkspaceRow } from "@/persistence/repositories/contracts";
+import type { ContactUseCases } from "@/persistence/use-cases/contacts-use-cases";
 import type { DocumentUseCases } from "@/persistence/use-cases/documents-use-cases";
 import { UseCaseError } from "@/persistence/use-cases/errors";
-import { invoiceFileKey, type ObjectStorage } from "@/platform/object-storage";
+import { invoiceFileKey, invoiceLogoKey, type ObjectStorage } from "@/platform/object-storage";
 
 export const INVOICE_ERROR = {
   notFound: "not_found",
@@ -70,6 +83,16 @@ export const INVOICE_ERROR = {
   alreadyCancelled: "already_cancelled",
   /** A cancellation itself cannot be cancelled again. */
   notCancellable: "not_cancellable",
+  /** "Als Kontakt anlegen" without a buyer name. */
+  buyerNameMissing: "buyer_name_missing",
+  /** "Als Kontakt anlegen" for a buyer whose VAT id a contact of this workspace already has:
+   * pick that contact instead. */
+  buyerContactExists: "buyer_contact_exists",
+  /** The logo upload's codes (`@/modules/invoicing`'s `INVOICE_LOGO_ERRORS`). */
+  logoEmpty: INVOICE_LOGO_ERRORS.empty,
+  logoTooLarge: INVOICE_LOGO_ERRORS.tooLarge,
+  logoUnsupportedType: INVOICE_LOGO_ERRORS.unsupportedType,
+  logoRejected: INVOICE_LOGO_ERRORS.rejected,
 } as const;
 export type InvoiceErrorCode = (typeof INVOICE_ERROR)[keyof typeof INVOICE_ERROR];
 
@@ -99,6 +122,8 @@ export type InvoiceFile = { bytes: Uint8Array; fileName: string; contentType: st
 
 export type InvoiceArchiveEntry = { name: string; bytes: Uint8Array };
 
+export type InvoiceLogoFile = { bytes: Uint8Array; mime: InvoiceLogoMime; sha256: string };
+
 export interface InvoiceUseCases {
   getEditorContext(workspaceId: string): Promise<{ seller: InvoiceSellerSummary; contacts: InvoiceContactOption[] }>;
   listDrafts(workspaceId: string): Promise<InvoiceDraftListItem[]>;
@@ -122,6 +147,20 @@ export interface InvoiceUseCases {
   archiveEntries(workspaceId: string): AsyncGenerator<InvoiceArchiveEntry>;
   /** How many invoices this workspace has issued (the workspace deletion's confirmation). */
   countIssued(workspaceId: string): Promise<number>;
+  /** The workspace's current invoice logo (the settings preview), or `null`. */
+  getLogo(workspaceId: string): Promise<InvoiceLogoFile | null>;
+  /** Whether a logo is set, without reading its bytes (the settings page). */
+  getLogoInfo(workspaceId: string): Promise<{ sha256: string; mime: InvoiceLogoMime } | null>;
+  /** Sets the workspace's invoice logo: checked by magic bytes and size, then by the library
+   * itself (`IF-TEMPLATE-002`), stored content-addressed. Already issued invoices keep theirs.
+   * Throws `UseCaseError` with one of `INVOICE_LOGO_ERRORS`. */
+  setLogo(input: { workspaceId: string; bytes: Uint8Array }): Promise<{ sha256: string; mime: InvoiceLogoMime }>;
+  /** Removes the workspace's invoice logo for future invoices. The object stays: issued
+   * invoices may still point at it. */
+  removeLogo(workspaceId: string): Promise<void>;
+  /** "Als Kontakt anlegen": creates a contact from the draft's freehand buyer (through
+   * `src/modules/contacts`) and links the draft to it, so the invoice gets a customer number. */
+  createContactFromBuyer(input: { workspaceId: string; draftId: string; userId: string }): Promise<{ contactId: string; content: InvoiceDraftContent }>;
 }
 
 export type InvoiceUseCaseDeps = {
@@ -130,6 +169,9 @@ export type InvoiceUseCaseDeps = {
   objectStorage: ObjectStorage;
   renderer: InvoiceRenderer;
   documents: DocumentUseCases;
+  /** The two contact use cases invoicing needs: the customer number, assigned inside the
+   * issuing transaction, and "Als Kontakt anlegen". Only `src/modules/contacts` writes contacts. */
+  contacts: Pick<ContactUseCases, "assignOwnCustomerNumberWithin" | "createManual">;
   now?: () => Date;
   generateId?: () => string;
 };
@@ -206,15 +248,34 @@ export function createInvoiceUseCases(deps: InvoiceUseCaseDeps): InvoiceUseCases
     return draft;
   }
 
-  /** The draft as it would be issued today, with a stand-in number. */
-  function draftInput(seller: SellerProfile, content: InvoiceDraftContent, number: string): InvoiceInput {
-    return buildInvoiceInput({ number, issueDate: issueDateFor(now()), seller, content });
+  /** The draft as it would be issued today, with a stand-in number. `buyerCustomerNumber` is
+   * the contact's customer number if it already has one (a contact without one only gets it
+   * at "Festschreiben", so the preview shows none). */
+  function draftInput(seller: SellerProfile, content: InvoiceDraftContent, number: string, buyerCustomerNumber: string | null = null): InvoiceInput {
+    return buildInvoiceInput({ number, issueDate: issueDateFor(now()), seller, content, buyerCustomerNumber });
   }
 
-  async function check(seller: SellerProfile, content: InvoiceDraftContent): Promise<InvoiceDraftCheck> {
+  /** The customer number the draft's contact already has, read-only (`null` without one). */
+  async function existingCustomerNumber(workspaceId: string, contactId: string | null): Promise<string | null> {
+    if (!contactId) return null;
+    return (await deps.repos.contact.findById(workspaceId, contactId))?.ownCustomerNumber ?? null;
+  }
+
+  async function check(seller: SellerProfile, content: InvoiceDraftContent, buyerCustomerNumber: string | null = null): Promise<InvoiceDraftCheck> {
     const own = checkDraft(content);
-    const library = await deps.renderer.check(draftInput(seller, content, DRAFT_PREVIEW_NUMBER));
+    const library = await deps.renderer.check(draftInput(seller, content, DRAFT_PREVIEW_NUMBER, buyerCustomerNumber));
     return { violations: [...own, ...library.violations], totals: library.totals, sellerMissing: missingSellerFields(seller) };
+  }
+
+  /** The workspace's current logo with its bytes, read through `repos` (inside the issuing
+   * transaction: the transaction-bound ones). The bytes are checked against the recorded
+   * hash, because the hash is what an issued invoice freezes as proof of what it printed. */
+  async function currentLogo(repos: Repositories, workspaceId: string): Promise<{ stored: StoredInvoiceLogo; logo: InvoiceLogo } | null> {
+    const stored = await repos.invoice.findLogo(workspaceId);
+    if (!stored) return null;
+    const data = await deps.objectStorage.getObject(stored.storageKey);
+    if (fileHash(data) !== stored.sha256) throw new Error(`invoice logo object does not match its recorded hash (workspace ${workspaceId})`);
+    return { stored, logo: { data, mime: stored.mime } };
   }
 
   /** Removes objects written by a transaction that then failed. Best effort: an orphaned object
@@ -258,8 +319,11 @@ export function createInvoiceUseCases(deps: InvoiceUseCaseDeps): InvoiceUseCases
         const sequence = await repos.invoice.allocateSequence(workspaceId, year);
         const number = formatInvoiceNumber(year, sequence);
         const { input, contactId, cancels } = await build(repos, number, issueDate);
+        // The logo in effect right now, frozen with this invoice (a cancellation, too, prints
+        // the logo of its own issue day, not the original's).
+        const logo = await currentLogo(repos, workspaceId);
 
-        const rendered = await deps.renderer.render(input);
+        const rendered = await deps.renderer.render(input, logo ? { logo: logo.logo } : undefined);
         const xmlBytes = textEncoder.encode(rendered.xml);
         const pdfStorageKey = invoiceFileKey({ workspaceId, invoiceId, format: "pdf" });
         const xmlStorageKey = invoiceFileKey({ workspaceId, invoiceId, format: "xml" });
@@ -307,11 +371,13 @@ export function createInvoiceUseCases(deps: InvoiceUseCaseDeps): InvoiceUseCases
           grossCents: rendered.totals.grossCents,
           buyerName: input.buyer.name,
           contactId,
+          buyerCustomerNumber: input.buyer.id ?? null,
           einvoiceInput: input,
           pdfStorageKey,
           xmlStorageKey,
           pdfSha256: fileHash(rendered.pdf),
           xmlSha256: fileHash(xmlBytes),
+          logo: logo?.stored ?? null,
           documentId: document.documentId,
           createdByUserId: userId,
           createdByEmail: userEmail,
@@ -351,6 +417,7 @@ export function createInvoiceUseCases(deps: InvoiceUseCaseDeps): InvoiceUseCases
           country: contact.country,
           vatId: contact.vatId,
           email: contact.email,
+          ownCustomerNumber: contact.ownCustomerNumber,
         })),
       };
     },
@@ -400,14 +467,16 @@ export function createInvoiceUseCases(deps: InvoiceUseCaseDeps): InvoiceUseCases
     async checkDraft(workspaceId, draftId) {
       const draft = await requireDraft(workspaceId, draftId);
       const workspace = await requireWorkspace(workspaceId);
-      return check(toSellerProfile(workspace), parseStoredDraftContent(draft.content));
+      return check(toSellerProfile(workspace), parseStoredDraftContent(draft.content), await existingCustomerNumber(workspaceId, draft.contactId));
     },
 
     async renderDraftPreview(workspaceId, draftId) {
       const draft = await requireDraft(workspaceId, draftId);
       const workspace = await requireWorkspace(workspaceId);
+      const [customerNumber, logo] = await Promise.all([existingCustomerNumber(workspaceId, draft.contactId), currentLogo(deps.repos, workspaceId)]);
       try {
-        const rendered = await deps.renderer.render(draftInput(toSellerProfile(workspace), parseStoredDraftContent(draft.content), DRAFT_PREVIEW_NUMBER), { watermark: "ENTWURF" });
+        const input = draftInput(toSellerProfile(workspace), parseStoredDraftContent(draft.content), DRAFT_PREVIEW_NUMBER, customerNumber);
+        const rendered = await deps.renderer.render(input, { watermark: "ENTWURF", ...(logo ? { logo: logo.logo } : {}) });
         return rendered.pdf;
       } catch (err) {
         if (err instanceof InvoiceValidationError) throw new InvoiceInvalidError(err.violations);
@@ -420,7 +489,7 @@ export function createInvoiceUseCases(deps: InvoiceUseCaseDeps): InvoiceUseCases
       const draft = await requireDraft(workspaceId, draftId);
       const seller = toSellerProfile(await requireWorkspace(workspaceId));
       if (missingSellerFields(seller).length > 0) throw new UseCaseError(INVOICE_ERROR.companyProfileIncomplete);
-      const checked = await check(seller, parseStoredDraftContent(draft.content));
+      const checked = await check(seller, parseStoredDraftContent(draft.content), await existingCustomerNumber(workspaceId, draft.contactId));
       if (checked.violations.length > 0) throw new InvoiceInvalidError(checked.violations);
 
       return issue({
@@ -436,7 +505,14 @@ export function createInvoiceUseCases(deps: InvoiceUseCaseDeps): InvoiceUseCases
           const workspace = await repos.workspace.findById(workspaceId);
           if (!workspace) throw new UseCaseError(INVOICE_ERROR.notFound);
           const content = parseStoredDraftContent(current.content);
-          return { input: buildInvoiceInput({ number, issueDate, seller: toSellerProfile(workspace), content }), contactId: current.contactId, cancels: null };
+          // A buyer picked from the contacts gets its customer number now, if it has none yet
+          // (inside this transaction: a rollback hands the number back). A freehand buyer, or
+          // a contact deleted since (the draft's `contact_id` is then `null`), gets none.
+          const buyerCustomerNumber = current.contactId
+            ? await deps.contacts.assignOwnCustomerNumberWithin(repos, { workspaceId, contactId: current.contactId })
+            : null;
+          const contactId = buyerCustomerNumber ? current.contactId : null;
+          return { input: buildInvoiceInput({ number, issueDate, seller: toSellerProfile(workspace), content, buyerCustomerNumber }), contactId, cancels: null };
         },
         async after(repos) {
           await repos.invoice.deleteDraft(workspaceId, draftId);
@@ -482,6 +558,7 @@ export function createInvoiceUseCases(deps: InvoiceUseCaseDeps): InvoiceUseCases
       return {
         ...toListItem(row),
         dueDate: row.dueDate,
+        buyerCustomerNumber: row.buyerCustomerNumber,
         netCents: row.netCents,
         vatCents: row.vatCents,
         cancelledById: row.cancelledById,
@@ -517,6 +594,73 @@ export function createInvoiceUseCases(deps: InvoiceUseCaseDeps): InvoiceUseCases
 
     countIssued(workspaceId) {
       return deps.repos.invoice.countInvoices(workspaceId);
+    },
+
+    async getLogo(workspaceId) {
+      const current = await currentLogo(deps.repos, workspaceId);
+      return current ? { bytes: current.logo.data, mime: current.stored.mime, sha256: current.stored.sha256 } : null;
+    },
+
+    async getLogoInfo(workspaceId) {
+      const stored = await deps.repos.invoice.findLogo(workspaceId);
+      return stored ? { sha256: stored.sha256, mime: stored.mime } : null;
+    },
+
+    async setLogo({ workspaceId, bytes }) {
+      const checked = validateInvoiceLogo(bytes);
+      if (!checked.ok) throw new UseCaseError(checked.error);
+      // The library's own check as well: it also refuses what magic bytes cannot tell, such as
+      // a CMYK JPEG (PDF/A-3), so a logo stored here always renders.
+      const violations = await deps.renderer.checkLogo({ data: bytes, mime: checked.mime });
+      if (violations.length > 0) throw new UseCaseError(INVOICE_ERROR.logoRejected);
+      await requireWorkspace(workspaceId);
+
+      const sha256 = fileHash(bytes);
+      const storageKey = invoiceLogoKey({ workspaceId, sha256, extension: logoExtension(checked.mime) });
+      // Content-addressed: writing the same bytes again yields the same object, so this never
+      // changes what an issued invoice's recorded key points at.
+      await deps.objectStorage.putObject({ key: storageKey, body: bytes, contentType: checked.mime });
+      await deps.repos.invoice.setLogo(workspaceId, { storageKey, sha256, mime: checked.mime });
+      return { sha256, mime: checked.mime };
+    },
+
+    async removeLogo(workspaceId) {
+      await requireWorkspace(workspaceId);
+      await deps.repos.invoice.setLogo(workspaceId, null);
+    },
+
+    async createContactFromBuyer({ workspaceId, draftId, userId }) {
+      const draft = await requireDraft(workspaceId, draftId);
+      const content = parseStoredDraftContent(draft.content);
+      const { buyer } = content;
+      if (buyer.name.trim().length === 0) throw new UseCaseError(INVOICE_ERROR.buyerNameMissing);
+
+      let contactId: string;
+      try {
+        const contact = await deps.contacts.createManual({
+          workspaceId,
+          actingUserId: userId,
+          name: buyer.name,
+          addressLine1: buyer.addressLine1,
+          addressLine2: buyer.addressLine2,
+          postalCode: buyer.postalCode,
+          city: buyer.city,
+          country: buyer.country,
+          vatId: buyer.vatId,
+          email: buyer.email,
+          relationType: "customer",
+        });
+        contactId = contact.id;
+      } catch (err) {
+        // The partial unique index on the contact's normalized VAT id.
+        if (isDbError(err, "unique")) throw new UseCaseError(INVOICE_ERROR.buyerContactExists);
+        throw err;
+      }
+
+      const linked = { ...content, contactId };
+      const row = await deps.repos.invoice.updateDraft(workspaceId, draftId, { contactId, content: linked });
+      if (!row) throw new UseCaseError(INVOICE_ERROR.notFound);
+      return { contactId, content: linked };
     },
   };
 }

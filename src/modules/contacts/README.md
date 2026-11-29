@@ -20,7 +20,12 @@ Maintenance triggers:
   contacts and proposals arrive from a real document, not just from an e2e fixture
 - The list read model's known N+1 gap (see "Known gaps" below) is closed by a future,
   count-bearing addition to `ContactUseCases.listForWorkspace`
-Last verified: 2026-11-03, decisions/0078-mcp-server.md: added `listContactSummariesProjection`
+Last verified: 2026-11-29, decisions/0079-outgoing-invoices.md ("Logo and customer numbers"):
+added our own customer number (`contacts.own_customer_number`, `K-00001`, the counter table
+`contact_customer_number_sequences`, `core/own-customer-number.ts`,
+`assignOwnCustomerNumber`/`assignOwnCustomerNumberWithin`, `assignOwnCustomerNumberAction`,
+the detail page's "Kundennummer vergeben"). `contacts.customer_number` (ours AT a supplier,
+used by matching) is unchanged. Previously 2026-11-03, decisions/0078-mcp-server.md: added `listContactSummariesProjection`
 (the MCP server's N+1-free contact search). Previously 2026-09-20, F5 (hardening, decisions/0027-hardening-and-deletion.md): a
 defense-in-depth fix from the adversarial review pass - `DocumentContactRepository.listForDocument`/
 `listForContact` (`src/persistence/repositories/{contracts,drizzle}/contacts-repository.ts`)
@@ -179,6 +184,31 @@ duplicated logic between the two entry points. `upsertFromExtraction` itself is 
 its existing callers/tests. Nothing calls `replaceDocumentLinks` yet: switching
 `processOcrDocument` over to it is a separate, later change (H-contract.md's "wave 2").
 
+## Our own customer numbers (decisions/0079's "Logo and customer numbers")
+
+Two different numbers live on a contact, and they must never be confused:
+
+- `customer_number`: OUR customer number AT this contact (a supplier), read from its mail,
+  compared by matching (`core/matching.ts`) and editable in the form. Unchanged.
+- `own_customer_number`: the customer number WE assign to this contact as a customer
+  (`K-00001`, `core/own-customer-number.ts`'s `formatOwnCustomerNumber`), printed on our
+  invoices as the buyer identifier. Unique per workspace (partial unique index
+  `contacts_workspace_own_customer_number_key`), never part of matching, extraction, the manual
+  form, or `COMPARABLE_CONTACT_FIELDS`.
+
+Allocation runs only through `ContactUseCases.assignOwnCustomerNumber` (its own transaction:
+"Kundennummer vergeben" on the detail page, `assignOwnCustomerNumberAction`, `documents.write`)
+and `assignOwnCustomerNumberWithin(repos, ...)` (inside the caller's transaction: invoicing's
+"Festschreiben" for a draft whose buyer is a saved contact). Both lock the contact row
+(`lockById`), return an existing number unchanged, and otherwise take the next value of the
+workspace's counter (`contact_customer_number_sequences`, `insert ... on conflict do update ...
+returning`, one row per workspace, never per year) and set it with `setOwnCustomerNumber`, which
+only writes while the column is still `null`. A number is never changed and never reused: the
+counter only goes up, a deleted contact's number is retired with it, and a merge moves the
+source's number onto a target that has none (after the source row is gone) and otherwise
+retires it. Only this module writes the column and the counter table; invoicing calls the use
+case.
+
 ## UI (C3): routes, Server Actions, read models
 
 - **Routes**: `src/app/(app)/dashboard/contacts/page.tsx` (list: search over name/VAT
@@ -276,6 +306,13 @@ workspace member). C2's pipeline integration (switching `processOcrDocument` ove
 `replaceDocumentLinks`, H-contract.md's "wave 2") is the next consumer, not yet landed.
 
 ## Tests
+
+Customer numbers (decisions/0079): `tests/own-customer-number.test.ts` (format, the sixth
+digit, invalid counter values), `src/persistence/tests/contacts-use-cases.test.ts` (order,
+idempotence, no reuse after delete, workspace scoping, untouched by edits and extraction,
+merge), `src/persistence/tests/contacts-repository.db.test.ts` (counter per workspace and its
+rollback, the partial unique index, no overwrite, real concurrency through the row lock),
+`tests/contact-detail-client.test.tsx` ("Kundennummer vergeben").
 
 `tests/normalizers.test.ts` (table-driven: VAT id/IBAN whitespace-and-case normalization,
 `normalizeName`'s legal-form stripping including "GmbH & Co. KG", umlaut preservation,

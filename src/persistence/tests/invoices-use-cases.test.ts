@@ -7,8 +7,10 @@ import { describe, expect, it, vi } from "vitest";
 import { emptyDraftContent, InvoiceValidationError, type InvoiceDraftContent, type InvoiceRenderer } from "@/modules/invoicing";
 import type { Repositories, UnitOfWork } from "@/persistence/repositories/contracts";
 import type { DocumentUseCases } from "@/persistence/use-cases/documents-use-cases";
+import { createContactUseCases } from "@/persistence/use-cases/contacts-use-cases";
 import { createInvoiceUseCases, INVOICE_ERROR, InvoiceInvalidError } from "@/persistence/use-cases/invoices-use-cases";
 import { UseCaseError } from "@/persistence/use-cases/errors";
+import { contactRow, createFakeContactRepository } from "@/persistence/tests/support/fake-contacts-repositories";
 import { createFakeInvoiceRepository } from "@/persistence/tests/support/fake-invoices-repositories";
 import { createFakeWorkspaceRepository, workspaceRow } from "@/persistence/tests/support/fake-workspaces-repositories";
 import { withUnusedRepositories } from "@/persistence/tests/support/unused-repositories";
@@ -16,6 +18,8 @@ import { createFakeObjectStorage } from "@/platform/object-storage/tests/support
 
 const WORKSPACE_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_WORKSPACE_ID = "22222222-2222-4222-8222-222222222222";
+const CONTACT_ID = "55555555-5555-4555-8555-555555555555";
+const OTHER_CONTACT_ID = "66666666-6666-4666-8666-666666666666";
 const USER = { userId: "33333333-3333-4333-8333-333333333333", userEmail: "anna@muster.de" };
 // 2026-11-05 10:00 in Berlin.
 const NOW = new Date("2026-11-05T09:00:00Z");
@@ -29,6 +33,7 @@ const COMPLETE: InvoiceDraftContent = {
 function fakeRenderer(overrides: Partial<InvoiceRenderer> = {}): InvoiceRenderer {
   return {
     check: vi.fn(async () => ({ violations: [], totals: { netCents: 19000, vatCents: 3610, grossCents: 22610 } })),
+    checkLogo: vi.fn(async () => []),
     render: vi.fn(async (input) => {
       const sign = input.type === "correction" ? -1 : 1;
       return { pdf: new TextEncoder().encode(`%PDF ${input.number}`), xml: `<xml>${input.number}</xml>`, pageCount: 1, totals: { netCents: sign * 19000, vatCents: sign * 3610, grossCents: sign * 22610 } };
@@ -51,20 +56,28 @@ function setup(options: { renderer?: InvoiceRenderer; companyIncomplete?: boolea
     workspaceRow({ id: OTHER_WORKSPACE_ID, name: "Andere GmbH" }),
   ]);
   const invoiceFake = createFakeInvoiceRepository();
-  const contact = { findById: async () => null, list: async () => ({ items: [], hasMore: false }) };
+  const contactFake = createFakeContactRepository([
+    contactRow({ id: CONTACT_ID, workspaceId: WORKSPACE_ID, name: "Kunde KG", nameNormalized: "kunde", source: "manual", city: "Köln" }),
+    contactRow({ id: OTHER_CONTACT_ID, workspaceId: OTHER_WORKSPACE_ID, name: "Fremd AG", nameNormalized: "fremd", source: "manual" }),
+  ]);
   const document = { findById: async () => null };
-  const repos = withUnusedRepositories({ workspace, invoice: invoiceFake.repo, contact, document } as unknown as Partial<Repositories>);
+  const repos = withUnusedRepositories({ workspace, invoice: invoiceFake.repo, contact: contactFake.repo, document } as unknown as Partial<Repositories>);
   const uow: UnitOfWork = {
     async transaction(work) {
       const snapshot = invoiceFake.snapshot();
+      const contactSnapshot = { rows: contactFake.state.map((row) => ({ ...row })), sequences: new Map(contactFake.sequences) };
       try {
         return await work(repos);
       } catch (err) {
         invoiceFake.restore(snapshot);
+        contactFake.state.splice(0, contactFake.state.length, ...contactSnapshot.rows);
+        contactFake.sequences.clear();
+        for (const [key, value] of contactSnapshot.sequences) contactFake.sequences.set(key, value);
         throw err;
       }
     },
   };
+  const contacts = createContactUseCases({ repos, uow, now: () => NOW });
   const { storage, objects } = createFakeObjectStorage();
   let documentCount = 0;
   const documents = {
@@ -86,10 +99,11 @@ function setup(options: { renderer?: InvoiceRenderer; companyIncomplete?: boolea
     objectStorage: storage,
     renderer,
     documents: documents as unknown as DocumentUseCases,
+    contacts,
     now: () => NOW,
     generateId: () => `aaaaaaaa-aaaa-4aaa-8aaa-${String(++ids).padStart(12, "0")}`,
   });
-  return { useCases, invoices: invoiceFake.state.invoices, objects, documents, renderer };
+  return { useCases, invoices: invoiceFake.state.invoices, objects, documents, renderer, contactRows: contactFake.state, storage };
 }
 
 async function draftWith(useCases: ReturnType<typeof setup>["useCases"], content: InvoiceDraftContent = COMPLETE) {
@@ -244,5 +258,159 @@ describe("createInvoiceUseCases (decisions/0079-outgoing-invoices.md)", () => {
     const { id } = await useCases.createDraft({ workspaceId: WORKSPACE_ID, userId: USER.userId });
     const saved = await useCases.updateDraft({ workspaceId: WORKSPACE_ID, draftId: id, content: { ...COMPLETE, contactId: "44444444-4444-4444-8444-444444444444" } });
     expect(saved.content.contactId).toBeNull();
+  });
+});
+
+// A 1x1 RGB PNG: signature, IHDR (colour type 2), IDAT, IEND. Only its magic bytes matter here;
+// the real library is exercised in `src/modules/invoicing/tests/einvoice-renderer.test.ts`.
+const PNG = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00,
+]);
+const OTHER_PNG = new Uint8Array([...PNG, 0x00]);
+
+describe("customer numbers and the invoice logo (decisions/0079's \"Logo and customer numbers\")", () => {
+  it("assigns the contact's customer number at finalizing and puts it into the input as BT-46", async () => {
+    const { useCases, invoices, renderer, contactRows } = setup();
+    const draftId = await draftWith(useCases, { ...COMPLETE, contactId: CONTACT_ID });
+
+    const { invoiceId } = await useCases.finalizeDraft({ workspaceId: WORKSPACE_ID, draftId, ...USER });
+
+    expect(contactRows.find((row) => row.id === CONTACT_ID)?.ownCustomerNumber).toBe("K-00001");
+    expect(invoices[0]).toMatchObject({ buyerCustomerNumber: "K-00001", contactId: CONTACT_ID });
+    expect(invoices[0]!.einvoiceInput.buyer.id).toBe("K-00001");
+    expect(vi.mocked(renderer.render).mock.calls[0]![0].buyer.id).toBe("K-00001");
+    expect(await useCases.getInvoice(WORKSPACE_ID, invoiceId)).toMatchObject({ buyerCustomerNumber: "K-00001" });
+  });
+
+  it("keeps a contact's customer number on its next invoice and on the cancellation", async () => {
+    const { useCases, invoices } = setup();
+    const { invoiceId } = await useCases.finalizeDraft({ workspaceId: WORKSPACE_ID, draftId: await draftWith(useCases, { ...COMPLETE, contactId: CONTACT_ID }), ...USER });
+    await useCases.finalizeDraft({ workspaceId: WORKSPACE_ID, draftId: await draftWith(useCases, { ...COMPLETE, contactId: CONTACT_ID }), ...USER });
+    await useCases.cancelInvoice({ workspaceId: WORKSPACE_ID, invoiceId, ...USER });
+
+    expect(invoices.map((row) => [row.number, row.buyerCustomerNumber])).toEqual([
+      ["2026-0001", "K-00001"],
+      ["2026-0002", "K-00001"],
+      ["2026-0003", "K-00001"],
+    ]);
+  });
+
+  it("issues an invoice to a freehand buyer without a customer number", async () => {
+    const { useCases, invoices, contactRows } = setup();
+    await useCases.finalizeDraft({ workspaceId: WORKSPACE_ID, draftId: await draftWith(useCases), ...USER });
+    expect(invoices[0]).toMatchObject({ buyerCustomerNumber: null, contactId: null });
+    expect(invoices[0]!.einvoiceInput.buyer.id).toBeUndefined();
+    expect(contactRows.every((row) => row.ownCustomerNumber === null)).toBe(true);
+  });
+
+  it("hands the customer number back when the issuing transaction fails", async () => {
+    let fail = true;
+    const renderer = fakeRenderer({
+      render: vi.fn(async (input) => {
+        if (fail) throw new InvoiceValidationError([{ rule: "BR-CO-10", path: "lines[0]", message: "" }]);
+        return { pdf: new Uint8Array([1]), xml: `<xml>${input.number}</xml>`, pageCount: 1, totals: { netCents: 1, vatCents: 0, grossCents: 1 } };
+      }),
+    });
+    const { useCases, contactRows, invoices } = setup({ renderer });
+    const draftId = await draftWith(useCases, { ...COMPLETE, contactId: CONTACT_ID });
+
+    await expect(useCases.finalizeDraft({ workspaceId: WORKSPACE_ID, draftId, ...USER })).rejects.toBeInstanceOf(InvoiceInvalidError);
+    expect(contactRows.find((row) => row.id === CONTACT_ID)?.ownCustomerNumber).toBeNull();
+
+    fail = false;
+    await useCases.finalizeDraft({ workspaceId: WORKSPACE_ID, draftId, ...USER });
+    expect(invoices[0]?.buyerCustomerNumber).toBe("K-00001");
+  });
+
+  it("offers each contact's customer number in the editor's picker", async () => {
+    const { useCases } = setup();
+    await useCases.finalizeDraft({ workspaceId: WORKSPACE_ID, draftId: await draftWith(useCases, { ...COMPLETE, contactId: CONTACT_ID }), ...USER });
+    const context = await useCases.getEditorContext(WORKSPACE_ID);
+    expect(context.contacts).toEqual([expect.objectContaining({ id: CONTACT_ID, ownCustomerNumber: "K-00001" })]);
+  });
+
+  it("creates a contact from a freehand buyer and links the draft to it", async () => {
+    const { useCases, contactRows } = setup();
+    const draftId = await draftWith(useCases, { ...COMPLETE, buyer: { ...COMPLETE.buyer, name: "Neukunde GmbH", vatId: "DE811111111", email: "rechnung@neukunde.de" } });
+
+    const { contactId, content } = await useCases.createContactFromBuyer({ workspaceId: WORKSPACE_ID, draftId, userId: USER.userId });
+
+    expect(content.contactId).toBe(contactId);
+    expect((await useCases.getDraft(WORKSPACE_ID, draftId))?.content.contactId).toBe(contactId);
+    expect(contactRows.find((row) => row.id === contactId)).toMatchObject({
+      workspaceId: WORKSPACE_ID,
+      name: "Neukunde GmbH",
+      vatId: "DE811111111",
+      email: "rechnung@neukunde.de",
+      relationType: "customer",
+      source: "manual",
+      ownCustomerNumber: null,
+    });
+  });
+
+  it("refuses to create a contact from a buyer without a name, or for another workspace's draft", async () => {
+    const { useCases } = setup();
+    const draftId = await draftWith(useCases, { ...COMPLETE, buyer: { ...COMPLETE.buyer, name: "" } });
+    await expect(useCases.createContactFromBuyer({ workspaceId: WORKSPACE_ID, draftId, userId: USER.userId })).rejects.toMatchObject({ code: INVOICE_ERROR.buyerNameMissing });
+    await expect(useCases.createContactFromBuyer({ workspaceId: OTHER_WORKSPACE_ID, draftId, userId: USER.userId })).rejects.toMatchObject({ code: INVOICE_ERROR.notFound });
+  });
+
+  it("stores the logo content-addressed and renders previews with it", async () => {
+    const { useCases, objects, renderer } = setup();
+    const { sha256, mime } = await useCases.setLogo({ workspaceId: WORKSPACE_ID, bytes: PNG });
+
+    expect(mime).toBe("image/png");
+    expect([...objects.keys()]).toContain(`workspaces/${WORKSPACE_ID}/invoice-logos/${sha256}.png`);
+    expect(await useCases.getLogo(WORKSPACE_ID)).toMatchObject({ mime: "image/png", sha256, bytes: PNG });
+    expect(await useCases.getLogo(OTHER_WORKSPACE_ID)).toBeNull();
+
+    const draftId = await draftWith(useCases);
+    await useCases.renderDraftPreview(WORKSPACE_ID, draftId);
+    expect(vi.mocked(renderer.render).mock.calls[0]![1]).toMatchObject({ watermark: "ENTWURF", logo: { mime: "image/png", data: PNG } });
+  });
+
+  it("freezes the logo in effect on each issued invoice; replacing it later changes nothing issued", async () => {
+    const { useCases, invoices, renderer } = setup();
+    const first = await useCases.setLogo({ workspaceId: WORKSPACE_ID, bytes: PNG });
+    const { invoiceId } = await useCases.finalizeDraft({ workspaceId: WORKSPACE_ID, draftId: await draftWith(useCases), ...USER });
+
+    const second = await useCases.setLogo({ workspaceId: WORKSPACE_ID, bytes: OTHER_PNG });
+    await useCases.cancelInvoice({ workspaceId: WORKSPACE_ID, invoiceId, ...USER });
+    await useCases.removeLogo(WORKSPACE_ID);
+    await useCases.finalizeDraft({ workspaceId: WORKSPACE_ID, draftId: await draftWith(useCases), ...USER });
+
+    expect(invoices.map((row) => [row.number, row.logoSha256, row.logoMime])).toEqual([
+      ["2026-0001", first.sha256, "image/png"],
+      ["2026-0002", second.sha256, "image/png"],
+      ["2026-0003", null, null],
+    ]);
+    expect(invoices[0]!.logoStorageKey).toBe(`workspaces/${WORKSPACE_ID}/invoice-logos/${first.sha256}.png`);
+    const renders = vi.mocked(renderer.render).mock.calls;
+    expect(renders[0]![1]?.logo?.data).toEqual(PNG);
+    expect(renders[1]![1]?.logo?.data).toEqual(OTHER_PNG);
+    expect(renders[2]![1]).toBeUndefined();
+  });
+
+  it("refuses a logo that is not a PNG/JPEG, too large, or rejected by the library", async () => {
+    const { useCases, objects } = setup();
+    const svg = new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'/>");
+    await expect(useCases.setLogo({ workspaceId: WORKSPACE_ID, bytes: svg })).rejects.toMatchObject({ code: INVOICE_ERROR.logoUnsupportedType });
+    await expect(useCases.setLogo({ workspaceId: WORKSPACE_ID, bytes: new Uint8Array(0) })).rejects.toMatchObject({ code: INVOICE_ERROR.logoEmpty });
+    const huge = new Uint8Array(2 * 1024 * 1024 + 1);
+    huge.set(PNG);
+    await expect(useCases.setLogo({ workspaceId: WORKSPACE_ID, bytes: huge })).rejects.toMatchObject({ code: INVOICE_ERROR.logoTooLarge });
+
+    const rejecting = setup({ renderer: fakeRenderer({ checkLogo: vi.fn(async () => [{ rule: "IF-TEMPLATE-002", path: "template.logo.data", message: "CMYK" }]) }) });
+    await expect(rejecting.useCases.setLogo({ workspaceId: WORKSPACE_ID, bytes: PNG })).rejects.toMatchObject({ code: INVOICE_ERROR.logoRejected });
+    expect(objects.size).toBe(0);
+    expect(rejecting.objects.size).toBe(0);
+  });
+
+  it("refuses to issue with a logo whose stored bytes no longer match the recorded hash", async () => {
+    const { useCases, invoices, storage } = setup();
+    const { sha256 } = await useCases.setLogo({ workspaceId: WORKSPACE_ID, bytes: PNG });
+    await storage.putObject({ key: `workspaces/${WORKSPACE_ID}/invoice-logos/${sha256}.png`, body: OTHER_PNG, contentType: "image/png" });
+    await expect(useCases.finalizeDraft({ workspaceId: WORKSPACE_ID, draftId: await draftWith(useCases), ...USER })).rejects.toThrow(/hash/);
+    expect(invoices).toHaveLength(0);
   });
 });

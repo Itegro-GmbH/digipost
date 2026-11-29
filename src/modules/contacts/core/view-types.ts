@@ -75,6 +75,9 @@ export type ContactProposalView = {
 export type ContactDetailView = {
   id: string;
   fields: ContactFieldsView;
+  /** The customer number WE assigned (`K-00001`), read-only: not part of `fields` because no
+   * form edits it (decisions/0079's "Logo and customer numbers"). */
+  ownCustomerNumber: string | null;
   verified: boolean;
   verifiedAt: string | null;
   verifiedByName: string | null;

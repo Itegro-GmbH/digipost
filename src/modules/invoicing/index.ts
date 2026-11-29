@@ -24,7 +24,19 @@ export {
   paymentTermsText,
   type SellerProfile,
 } from "./core/einvoice-input";
-export { InvoiceValidationError, type InvoiceCheckResult, type InvoiceRenderer, type RenderedInvoice } from "./core/ports";
+export { InvoiceValidationError, type InvoiceCheckResult, type InvoiceRenderer, type RenderedInvoice, type RenderOptions } from "./core/ports";
+export {
+  detectLogoMime,
+  INVOICE_LOGO_ERRORS,
+  INVOICE_LOGO_MAX_BYTES,
+  INVOICE_LOGO_MIME_TYPES,
+  logoExtension,
+  validateInvoiceLogo,
+  type InvoiceLogo,
+  type InvoiceLogoCheck,
+  type InvoiceLogoError,
+  type InvoiceLogoMime,
+} from "./core/logo";
 export { invoiceFileName } from "./core/file-names";
 export { locateViolation, VIOLATION_FIELDS, type LocatedViolation, type ViolationField } from "./core/violation-fields";
 export { INVOICE_ACTION_ERROR_CODES, type InvoiceActionErrorCode } from "./core/error-codes";

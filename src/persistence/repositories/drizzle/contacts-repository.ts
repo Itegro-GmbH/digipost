@@ -5,7 +5,7 @@
 import { and, desc, eq, exists, ilike, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import type { DbExecutor } from "@/persistence/foundation/db-types";
-import { contactChangeProposals, contacts, documentContacts } from "@/persistence/schema/contacts";
+import { contactChangeProposals, contactCustomerNumberSequences, contacts, documentContacts } from "@/persistence/schema/contacts";
 import { documents } from "@/persistence/schema/documents";
 import type {
   ContactProposalRepository,
@@ -36,7 +36,12 @@ export function createDrizzleContactRepository(db: DbExecutor): ContactRepositor
       const q = filter.q?.trim();
       if (q) {
         const pattern = `%${q}%`;
-        const searchCondition = or(ilike(contacts.name, pattern), ilike(contacts.vatId, pattern), ilike(contacts.customerNumber, pattern));
+        const searchCondition = or(
+          ilike(contacts.name, pattern),
+          ilike(contacts.vatId, pattern),
+          ilike(contacts.customerNumber, pattern),
+          ilike(contacts.ownCustomerNumber, pattern),
+        );
         if (searchCondition) conditions.push(searchCondition);
       }
       if (filter.relationType) conditions.push(eq(contacts.relationType, filter.relationType));
@@ -76,6 +81,38 @@ export function createDrizzleContactRepository(db: DbExecutor): ContactRepositor
       const [row] = await db
         .delete(contacts)
         .where(and(eq(contacts.id, id), eq(contacts.workspaceId, workspaceId)))
+        .returning();
+      return row ?? null;
+    },
+
+    async lockById(workspaceId, id) {
+      const [row] = await db
+        .select()
+        .from(contacts)
+        .where(and(eq(contacts.id, id), eq(contacts.workspaceId, workspaceId)))
+        .limit(1)
+        .for("update");
+      return row ?? null;
+    },
+
+    async allocateOwnCustomerNumberSequence(workspaceId) {
+      const [row] = await db
+        .insert(contactCustomerNumberSequences)
+        .values({ workspaceId, lastValue: 1 })
+        .onConflictDoUpdate({
+          target: contactCustomerNumberSequences.workspaceId,
+          set: { lastValue: sql`${contactCustomerNumberSequences.lastValue} + 1` },
+        })
+        .returning({ lastValue: contactCustomerNumberSequences.lastValue });
+      if (!row) throw new Error("customer number allocation returned no row");
+      return row.lastValue;
+    },
+
+    async setOwnCustomerNumber(workspaceId, id, value) {
+      const [row] = await db
+        .update(contacts)
+        .set({ ownCustomerNumber: value, updatedAt: new Date() })
+        .where(and(eq(contacts.id, id), eq(contacts.workspaceId, workspaceId), isNull(contacts.ownCustomerNumber)))
         .returning();
       return row ?? null;
     },

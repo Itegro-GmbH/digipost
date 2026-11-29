@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 
 import { Button } from "@/shared/ui-primitives";
 
-import { deleteContactAction, markContactAsOwnBankAction, markContactAsOwnCompanyAction, verifyContactAction } from "../actions";
+import { assignOwnCustomerNumberAction, deleteContactAction, markContactAsOwnBankAction, markContactAsOwnCompanyAction, verifyContactAction } from "../actions";
 import { isValidIbanFormat } from "../core/format-checks";
 import type { ContactActionErrorCode } from "../core/error-codes";
 import type { ContactDetailView, ContactMergeOption } from "../core/view-types";
@@ -81,6 +81,8 @@ export function ContactDetailClient({
   const [deletePending, startDeleteTransition] = useTransition();
   const [ownCompanyPending, startOwnCompanyTransition] = useTransition();
   const [ownBankPending, startOwnBankTransition] = useTransition();
+  const [assignError, setAssignError] = useState<ContactActionErrorCode>();
+  const [assignPending, startAssignTransition] = useTransition();
 
   // A fixed time zone: the server (UTC) and the browser must render the same time, or React
   // reports a hydration mismatch. The product is DACH-only (decisions/0013).
@@ -98,6 +100,18 @@ export function ContactDetailClient({
       const result = await verifyContactAction({ contactId: contact.id });
       if (result.status === "error") {
         setVerifyError(result.errorCode);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  function handleAssignCustomerNumber() {
+    setAssignError(undefined);
+    startAssignTransition(async () => {
+      const result = await assignOwnCustomerNumberAction({ contactId: contact.id });
+      if (result.status === "error") {
+        setAssignError(result.errorCode);
         return;
       }
       router.refresh();
@@ -202,6 +216,29 @@ export function ContactDetailClient({
           {t(`errors.${verifyError}`)}
         </p>
       ) : null}
+
+      <section className="flex flex-col gap-2" aria-labelledby="own-customer-number-heading">
+        <h2 id="own-customer-number-heading" className="text-sm font-semibold text-foreground">
+          {t("ownCustomerNumber")}
+        </h2>
+        {contact.ownCustomerNumber ? (
+          <p className="font-mono text-sm text-foreground" data-testid="own-customer-number">
+            {contact.ownCustomerNumber}
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-sm text-muted-foreground">{t("ownCustomerNumberNone")}</p>
+            <Button type="button" variant="outline" size="sm" disabled={assignPending} aria-busy={assignPending} onClick={handleAssignCustomerNumber}>
+              {assignPending ? t("assignOwnCustomerNumberPending") : t("assignOwnCustomerNumber")}
+            </Button>
+          </div>
+        )}
+        {assignError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {t(`errors.${assignError}`)}
+          </p>
+        ) : null}
+      </section>
 
       <section className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
         {FIELD_ORDER.map((field) => {

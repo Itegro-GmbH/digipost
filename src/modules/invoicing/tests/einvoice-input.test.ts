@@ -87,6 +87,20 @@ describe("buildInvoiceInput", () => {
       lines: [{ name: "Beratung", quantity: "2", unit: "HUR", unitPrice: "95.00", vat: { category: "S", rate: "19" } }],
     });
     expect(input.buyer.vatId).toBeUndefined();
+    expect(input.buyer.id).toBeUndefined();
+  });
+
+  it("puts our customer number into the buyer identifier (BT-46), and nowhere else", () => {
+    const input = buildInvoiceInput({ number: "2026-0001", issueDate: "2026-11-05", seller: SELLER, content: draft(), buyerCustomerNumber: " K-00042 " });
+    expect(input.buyer.id).toBe("K-00042");
+    expect(input.buyerReference).toBeUndefined();
+    expect(input.notes).toBeUndefined();
+    expect(buildInvoiceInput({ number: "2026-0001", issueDate: "2026-11-05", seller: SELLER, content: draft(), buyerCustomerNumber: null }).buyer.id).toBeUndefined();
+  });
+
+  it("keeps the customer number on the cancellation built from the stored input", () => {
+    const original = buildInvoiceInput({ number: "2026-0001", issueDate: "2026-11-05", seller: SELLER, content: draft(), buyerCustomerNumber: "K-00042" });
+    expect(buildCancellationInput({ original, number: "2026-0002", issueDate: "2026-11-20" }).buyer.id).toBe("K-00042");
   });
 
   it("maps the exemption onto the VAT category and its legal reason", () => {

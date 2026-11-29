@@ -19,12 +19,12 @@ import { createDrizzleUnitOfWork } from "@/persistence/repositories/drizzle/unit
 import { accounts, importBatches, settlementLines, transactions } from "@/persistence/schema/accounts";
 import { user } from "@/persistence/schema/auth";
 import { quotaPackagePurchases, workspaceMonthlyUsage } from "@/persistence/schema/billing";
-import { contactChangeProposals, contacts, documentContacts } from "@/persistence/schema/contacts";
+import { contactChangeProposals, contactCustomerNumberSequences, contacts, documentContacts } from "@/persistence/schema/contacts";
 import { documents } from "@/persistence/schema/documents";
 import { intakeSourceFingerprints } from "@/persistence/schema/intake-fingerprints";
 import { jobs } from "@/persistence/schema/jobs";
 import { inboundEmails, mailIntakeAllowedSenders, mailIntakeSettings } from "@/persistence/schema/mail-intake";
-import { invoiceDrafts, invoiceEvents, invoiceNumberSequences, invoices } from "@/persistence/schema/invoices";
+import { invoiceDrafts, invoiceEvents, invoiceNumberSequences, invoices, invoiceSettings } from "@/persistence/schema/invoices";
 import {
   journalEntries,
   journalEntryRevisions,
@@ -580,8 +580,16 @@ describe("createDrizzleWorkspaceRepository.delete (F5, decisions/0027-hardening-
       xmlStorageKey: "k.xml",
       pdfSha256: "a",
       xmlSha256: "b",
+      buyerCustomerNumber: "K-00001",
+      logoStorageKey: `workspaces/${workspace.id}/invoice-logos/${"c".repeat(64)}.png`,
+      logoSha256: "c".repeat(64),
+      logoMime: "image/png",
     });
     await db.insert(invoiceEvents).values({ workspaceId: workspace.id, invoiceId, kind: "issued" });
+    // decisions/0079's "Logo and customer numbers": the logo setting and the customer number
+    // counter.
+    await db.insert(invoiceSettings).values({ workspaceId: workspace.id, logoStorageKey: "k.png", logoSha256: "c".repeat(64), logoMime: "image/png" });
+    await db.insert(contactCustomerNumberSequences).values({ workspaceId: workspace.id, lastValue: 1 });
 
     // decisions/0080-ledger-double-entry-bookkeeping.md: every ledger table. The booked entry
     // lies inside a submitted USt-VA period, so it is locked by its trigger, and the filing itself
@@ -666,6 +674,8 @@ describe("createDrizzleWorkspaceRepository.delete (F5, decisions/0027-hardening-
     expect(await db.select().from(invoiceNumberSequences).where(eq(invoiceNumberSequences.workspaceId, workspace.id))).toHaveLength(0);
     expect(await db.select().from(invoices).where(eq(invoices.workspaceId, workspace.id))).toHaveLength(0);
     expect(await db.select().from(invoiceEvents).where(eq(invoiceEvents.workspaceId, workspace.id))).toHaveLength(0);
+    expect(await db.select().from(invoiceSettings).where(eq(invoiceSettings.workspaceId, workspace.id))).toHaveLength(0);
+    expect(await db.select().from(contactCustomerNumberSequences).where(eq(contactCustomerNumberSequences.workspaceId, workspace.id))).toHaveLength(0);
     for (const table of [
       ledgerSettings,
       ledgerAccounts,

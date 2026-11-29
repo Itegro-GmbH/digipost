@@ -5,7 +5,8 @@ import { PERMISSIONS } from "@/platform/access";
 import { requireWorkspaceMember } from "@/platform/access/server";
 import { getCompanyProfileProjection } from "@/modules/workspaces/server";
 import { CompanyProfileForm, WorkspaceDangerZone } from "@/modules/workspaces/client";
-import { countIssuedInvoicesProjection } from "@/modules/invoicing/server";
+import { countIssuedInvoicesProjection, getInvoiceLogoInfoProjection } from "@/modules/invoicing/server";
+import { InvoiceLogoSettings } from "@/modules/invoicing/client";
 
 /** "Firmendaten" (C2, decisions/0021-extraction-direction-and-invoice-fields.md): admin-only,
  * 404s for a non-admin visiting the URL directly - same pattern as `/dashboard/settings/intake`
@@ -43,6 +44,9 @@ export default async function CompanySettingsPage() {
         <p className="text-sm text-muted-foreground">{t("description")}</p>
       </div>
       <CompanyProfileForm profile={profile} />
+      {/* decisions/0079's "Logo and customer numbers": the seller data on every invoice comes
+          from this page, so its logo is set here too (owned by src/modules/invoicing). */}
+      <InvoiceLogoSettings logoVersion={(await getInvoiceLogoInfoProjection(access.workspace.id))?.sha256 ?? null} />
       {access.permissions.includes(PERMISSIONS.workspaceManage) ? (
         <WorkspaceDangerZone workspaceName={access.workspace.name} issuedInvoiceCount={await countIssuedInvoicesProjection(access.workspace.id)} />
       ) : null}

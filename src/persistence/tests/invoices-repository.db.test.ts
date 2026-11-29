@@ -14,6 +14,7 @@ import { isDbError } from "@/persistence/foundation/db-errors";
 import type { CreateInvoiceRow } from "@/persistence/repositories/contracts";
 import { createDrizzleInvoiceRepository } from "@/persistence/repositories/drizzle/invoices-repository";
 import { createDrizzleWorkspaceRepository } from "@/persistence/repositories/drizzle/workspaces-repository";
+import { invoices } from "@/persistence/schema/invoices";
 
 const db = getDb();
 const repo = createDrizzleInvoiceRepository(db);
@@ -40,11 +41,13 @@ function invoiceRow(workspaceId: string, sequence: number, overrides: Partial<Cr
     grossCents: 22610,
     buyerName: "Kunde KG",
     contactId: null,
+    buyerCustomerNumber: null,
     einvoiceInput: { number: `2026-${sequence}` } as unknown as InvoiceInput,
     pdfStorageKey: `workspaces/${workspaceId}/invoices/x/invoice.pdf`,
     xmlStorageKey: `workspaces/${workspaceId}/invoices/x/factur-x.xml`,
     pdfSha256: "a".repeat(64),
     xmlSha256: "b".repeat(64),
+    logo: null,
     documentId: null,
     createdByUserId: null,
     createdByEmail: "anna@muster.de",
@@ -120,6 +123,52 @@ describe("createDrizzleInvoiceRepository: issued rows", () => {
   });
 });
 
+describe("createDrizzleInvoiceRepository: logo and customer number (decisions/0079)", () => {
+  const LOGO = (workspaceId: string, sha: string) => ({ storageKey: `workspaces/${workspaceId}/invoice-logos/${sha}.png`, sha256: sha, mime: "image/png" as const });
+
+  it("freezes the logo and the customer number on the row at insert", async () => {
+    const ws = await workspace();
+    const row = await repo.insertInvoice(invoiceRow(ws.id, 1, { buyerCustomerNumber: "K-00001", logo: LOGO(ws.id, "c".repeat(64)) }));
+    expect(row).toMatchObject({ buyerCustomerNumber: "K-00001", logoStorageKey: `workspaces/${ws.id}/invoice-logos/${"c".repeat(64)}.png`, logoSha256: "c".repeat(64), logoMime: "image/png" });
+    const plain = await repo.insertInvoice(invoiceRow(ws.id, 2));
+    expect(plain).toMatchObject({ buyerCustomerNumber: null, logoStorageKey: null, logoSha256: null, logoMime: null });
+  });
+
+  it("refuses a half-recorded logo or an unsupported type", async () => {
+    const ws = await workspace();
+    const { logo: _first, ...first } = invoiceRow(ws.id, 1);
+    const { logo: _second, ...second } = invoiceRow(ws.id, 2);
+    void _first;
+    void _second;
+    const partial = await db
+      .insert(invoices)
+      .values({ ...first, logoStorageKey: "k.png", logoSha256: null, logoMime: "image/png" })
+      .catch((e: unknown) => e);
+    expect(isDbError(partial, "check")).toBe(true);
+    const svg = await db
+      .insert(invoices)
+      .values({ ...second, logoStorageKey: "k.svg", logoSha256: "d".repeat(64), logoMime: "image/svg+xml" as never })
+      .catch((e: unknown) => e);
+    expect(isDbError(svg, "check")).toBe(true);
+  });
+
+  it("sets, replaces and removes the workspace's logo without touching an issued invoice", async () => {
+    const ws = await workspace();
+    const other = await workspace();
+    expect(await repo.findLogo(ws.id)).toBeNull();
+    await repo.setLogo(ws.id, LOGO(ws.id, "c".repeat(64)));
+    const issued = await repo.insertInvoice(invoiceRow(ws.id, 1, { logo: LOGO(ws.id, "c".repeat(64)) }));
+
+    await repo.setLogo(ws.id, LOGO(ws.id, "d".repeat(64)));
+    expect(await repo.findLogo(ws.id)).toEqual(LOGO(ws.id, "d".repeat(64)));
+    expect(await repo.findLogo(other.id)).toBeNull();
+    await repo.setLogo(ws.id, null);
+    expect(await repo.findLogo(ws.id)).toBeNull();
+
+    expect(await repo.findInvoice(ws.id, issued.id)).toMatchObject({ logoSha256: "c".repeat(64) });
+  });
+});
+
 describe("append-only (GoBD)", () => {
   let owner: Client;
 
@@ -157,6 +206,9 @@ describe("append-only (GoBD)", () => {
   it("not even the table owner may update, delete or truncate them", async () => {
     const { invoice } = await issued();
     await expect(owner.query("update invoices set gross_cents = 1 where id = $1", [invoice.id])).rejects.toThrow(/append-only/);
+    // The frozen logo and customer number are no exception (decisions/0079).
+    await expect(owner.query("update invoices set logo_storage_key = null, logo_sha256 = null, logo_mime = null where id = $1", [invoice.id])).rejects.toThrow(/append-only/);
+    await expect(owner.query("update invoices set buyer_customer_number = 'K-99999' where id = $1", [invoice.id])).rejects.toThrow(/append-only/);
     await expect(owner.query("delete from invoices where id = $1", [invoice.id])).rejects.toThrow(/append-only/);
     await expect(owner.query("update invoice_events set actor_email = 'x' where invoice_id = $1", [invoice.id])).rejects.toThrow(/append-only/);
     await expect(owner.query("delete from invoice_events where invoice_id = $1", [invoice.id])).rejects.toThrow(/append-only/);

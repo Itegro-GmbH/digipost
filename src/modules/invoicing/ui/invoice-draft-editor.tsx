@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@/shared/ui-primitives";
 
-import { deleteInvoiceDraftAction, finalizeInvoiceDraftAction, saveInvoiceDraftAction } from "../actions";
+import { createContactFromDraftBuyerAction, deleteInvoiceDraftAction, finalizeInvoiceDraftAction, saveInvoiceDraftAction } from "../actions";
 import type { InvoiceActionErrorCode } from "../core/error-codes";
 import {
   LINE_UNITS,
@@ -60,7 +60,9 @@ export function InvoiceDraftEditor({
   const [dirty, setDirty] = useState(false);
   const [errorCode, setErrorCode] = useState<InvoiceActionErrorCode>();
   const [confirming, setConfirming] = useState(false);
+  const [contactCreated, setContactCreated] = useState(false);
   const [pending, startTransition] = useTransition();
+  const pickedContact = content.contactId ? contacts.find((option) => option.id === content.contactId) : undefined;
 
   const hasZeroRate = content.lines.some((line) => line.vatRate === "0");
   const canFinalize = seller.missing.length === 0 && check.violations.length === 0 && !dirty;
@@ -78,7 +80,30 @@ export function InvoiceDraftEditor({
     setDirty(true);
   }
 
+  function contactCustomerNumberText(): string {
+    if (pickedContact?.ownCustomerNumber) return t("buyer.customerNumber", { number: pickedContact.ownCustomerNumber });
+    if (contactCreated) return t("buyer.createContactCreated");
+    return t("buyer.customerNumberOnFinalize");
+  }
+
+  /** "Als Kontakt anlegen": saves nothing itself, so it needs a saved draft; the server creates
+   * the contact from the saved buyer and links the draft to it. */
+  function createContact() {
+    setErrorCode(undefined);
+    startTransition(async () => {
+      const result = await createContactFromDraftBuyerAction({ draftId });
+      if (result.status === "success") {
+        setContent(result.data.content);
+        setContactCreated(true);
+        router.refresh();
+        return;
+      }
+      setErrorCode(result.status === "error" ? result.errorCode : "unknown");
+    });
+  }
+
   function pickContact(contactId: string) {
+    setContactCreated(false);
     const contact = contacts.find((option) => option.id === contactId);
     if (!contact) {
       update({ contactId: null });
@@ -176,12 +201,31 @@ export function InvoiceDraftEditor({
                 <option value="">{t("buyer.noContact")}</option>
                 {contacts.map((contact) => (
                   <option key={contact.id} value={contact.id}>
-                    {[contact.name, contact.city].filter(Boolean).join(", ")}
+                    {[contact.name, contact.city, contact.ownCustomerNumber].filter(Boolean).join(", ")}
                   </option>
                 ))}
               </select>
             </div>
           ) : null}
+          <div className="flex flex-col gap-2 sm:col-span-2" data-testid="buyer-customer-number">
+            {content.contactId ? (
+              <p className="text-sm text-muted-foreground">{contactCustomerNumberText()}</p>
+            ) : (
+              <>
+                <p className="text-sm text-muted-foreground">{t("buyer.freehandHint")}</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="self-start"
+                  onClick={createContact}
+                  disabled={pending || dirty || content.buyer.name.trim().length === 0}
+                  title={dirty ? t("buyer.createContactNeedsSave") : undefined}
+                >
+                  {pending ? t("buyer.createContactPending") : t("buyer.createContact")}
+                </Button>
+              </>
+            )}
+          </div>
           <TextField id="buyer-name" label={t("buyer.name")} value={content.buyer.name} onChange={(name) => updateBuyer({ name })} maxLength={200} />
           <TextField id="buyer-vat" label={t("buyer.vatId")} value={content.buyer.vatId} onChange={(vatId) => updateBuyer({ vatId })} maxLength={30} />
           <TextField id="buyer-line1" label={t("buyer.addressLine1")} value={content.buyer.addressLine1} onChange={(addressLine1) => updateBuyer({ addressLine1 })} maxLength={200} />

@@ -133,6 +133,8 @@ export type InvoiceEventView = {
 
 export type IssuedInvoiceView = IssuedInvoiceListItem & {
   dueDate: string | null;
+  /** The buyer's customer number as printed on the invoice (BT-46), or `null`. */
+  buyerCustomerNumber: string | null;
   netCents: number;
   vatCents: number;
   cancelledById: string | null;
@@ -156,6 +158,9 @@ export type InvoiceContactOption = {
   country: string | null;
   vatId: string | null;
   email: string | null;
+  /** The customer number we assigned to this contact (`K-00001`), or `null` before its first
+   * invoice. */
+  ownCustomerNumber: string | null;
 };
 
 /** What the editor needs from the workspace's own company profile. */

@@ -9,9 +9,12 @@ Maintenance triggers:
 - Repository-wide safety or workflow rules change
 - STRUCTURE.md or the structure checker lands and changes what is machine-enforced
 - Documentation governance rules in DOC_RULES.md change
-Last verified: 2026-11-27, decisions/0082-several-admins-per-workspace.md: a workspace may have
-several admins and never fewer than one (the `src/modules/workspaces` owner bullet). Previously
-2026-11-13, decisions/0081-ledger-via-api.md: added the `src/platform/ledger-api`
+Last verified: 2026-11-29, decisions/0079-outgoing-invoices.md's "Logo and customer numbers":
+`invoice_settings` added to invoicing's tables and `contact_customer_number_sequences` to the
+contacts tables in "only the owning module writes", the invoice logo and own customer numbers to
+the two owner bullets. Previously 2026-11-27, decisions/0082-several-admins-per-workspace.md: a
+workspace may have several admins and never fewer than one (the `src/modules/workspaces` owner
+bullet). Previously 2026-11-13, decisions/0081-ledger-via-api.md: added the `src/platform/ledger-api`
 owner (stage A, off by default). Previously 2026-11-12, decisions/0080-ledger-double-entry-bookkeeping.md phase 3 (proposal
 engine): `ledger_booking_advice` added to the ledger's tables, the AI booking advisor to the
 "Mistral and personal data" rule, and the ledger's read-only sources (settlement lines, issued
@@ -92,7 +95,9 @@ detail; `decisions/README.md` indexes the ADR behind each one):
 - `src/modules/billing` - tiers, one-off packages, the quota-warning email, the
   `PaymentProvider` port and its test-mode adapter, decisions/0017-billing-tiers-and-packages.md.
 - `src/modules/contacts` - the workspace's own "Firmenkontakte" (matching, verification
-  semantics, the no-silent-overwrite fraud rule), decisions/0019-contacts.md. Merge/delete
+  semantics, the no-silent-overwrite fraud rule), decisions/0019-contacts.md, and the customer
+  numbers WE assign (`own_customer_number`, `K-00001`, never reused; distinct from
+  `customer_number`, ours at a supplier), decisions/0079-outgoing-invoices.md. Merge/delete
   stay member-level (`documents.write`) by explicit product decision,
   decisions/0027-hardening-and-deletion.md.
 - `src/modules/accounts` - bank/clearing accounts, idempotent transaction import,
@@ -123,7 +128,9 @@ detail; `decisions/README.md` indexes the ADR behind each one):
   into a numbered ZUGFeRD invoice through `@itegro/einvoice` (the `InvoiceRenderer` port, its one
   adapter in `server/einvoice-renderer.ts`), the full cancellation as a new numbered correction
   invoice, the archive ZIP; every member may write invoices (`invoices.manage`, both roles); each
-  issued invoice also becomes an inbox document through `DocumentUseCases.createForIssuedInvoice`,
+  issued invoice also becomes an inbox document through `DocumentUseCases.createForIssuedInvoice`;
+  the company logo (set on "Firmendaten", content-addressed, frozen on each issued invoice) and
+  the buyer's customer number (assigned through `ContactUseCases`, printed as BT-46),
   decisions/0079-outgoing-invoices.md.
 - `src/modules/ledger` - the internal double-entry books (decisions/0080-ledger-double-entry-bookkeeping.md),
   enabled per workspace (`ledger_settings`, off by default) and admin-only end to end like the
@@ -207,12 +214,13 @@ Digipost-specific invariants a change must not silently break:
   as much to `documents` (owner: `src/modules/documents`),
   `workspaces`/`workspace_members`/`workspace_invitations` (owner:
   `src/modules/workspaces`), the billing usage tables (owner: `src/modules/billing`),
-  `contacts`/`document_contacts`/`contact_change_proposals` (owner: `src/modules/contacts`),
+  `contacts`/`document_contacts`/`contact_change_proposals`/`contact_customer_number_sequences`
+  (owner: `src/modules/contacts`),
   `accounts`/`transactions`/`import_batches`/`settlement_lines` (owner:
   `src/modules/accounts`), and `document_transactions`/`payment_aliases`/
   `payment_rejections`/`payment_no_document_rules`/`payment_arbiter_answers` (owner: `src/modules/payments`), and
-  `invoice_drafts`/`invoice_number_sequences`/`invoices`/`invoice_events` (owner:
-  `src/modules/invoicing`), and `ledger_settings`/`ledger_accounts`/`journal_entries`/
+  `invoice_drafts`/`invoice_number_sequences`/`invoices`/`invoice_events`/`invoice_settings`
+  (owner: `src/modules/invoicing`), and `ledger_settings`/`ledger_accounts`/`journal_entries`/
   `journal_lines`/`journal_entry_revisions`/`ledger_open_item_matches`/
   `ledger_open_item_match_lines`/`ledger_booking_rules`/`ledger_filings`/`ledger_handovers`/
   `ledger_advisor_balances`/`ledger_advisor_balance_lines`/`ledger_booking_advice` (owner:

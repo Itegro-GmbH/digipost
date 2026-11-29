@@ -187,6 +187,7 @@ export const getContactDetailProjection = cache(
     return {
       id: detail.id,
       fields: toFieldsView(detail),
+      ownCustomerNumber: detail.ownCustomerNumber,
       verified: detail.verifiedAt !== null,
       verifiedAt: detail.verifiedAt ? detail.verifiedAt.toISOString() : null,
       verifiedByName: verifiedBy ? `${verifiedBy.name} (${verifiedBy.email})` : null,

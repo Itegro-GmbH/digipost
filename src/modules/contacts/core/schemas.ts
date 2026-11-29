@@ -100,6 +100,8 @@ export type UpdateContactInput = z.infer<typeof updateContactInputSchema>;
 
 export const verifyContactInputSchema = z.object({ contactId: z.uuid() });
 export const deleteContactInputSchema = z.object({ contactId: z.uuid() });
+/** "Kundennummer vergeben" (decisions/0079's "Logo and customer numbers"). */
+export const assignOwnCustomerNumberInputSchema = z.object({ contactId: z.uuid() });
 
 // decisions/0037-correction-buttons.md: "Das sind wir" / "Das ist unsere Bank" - both take
 // only the contact id, exactly like `deleteContactInputSchema`; kept as their own named

@@ -3,6 +3,7 @@
 // interface, so they stay free of the library's runtime (SaxonJS, react-pdf, pdf-lib).
 import type { InvoiceInput } from "@itegro/einvoice";
 
+import type { InvoiceLogo } from "./logo";
 import type { InvoiceTotalsCents, InvoiceViolation } from "./types";
 
 export type InvoiceCheckResult = {
@@ -29,10 +30,21 @@ export class InvoiceValidationError extends Error {
   }
 }
 
+export type RenderOptions = {
+  /** For the draft preview only. */
+  watermark?: string;
+  /** The company logo, drawn top right by the `classic` template. Part of what makes a render
+   * reproducible: an issued invoice re-renders byte-identically only with the same logo bytes. */
+  logo?: InvoiceLogo;
+};
+
 export interface InvoiceRenderer {
   /** Validates and calculates without rendering anything (the editor's "Prüfen"). */
   check(input: InvoiceInput): Promise<InvoiceCheckResult>;
   /** Validates, renders, and checks the XML against the official Schematron rules. Throws
-   * `InvoiceValidationError` for an invalid input. `watermark` is for the draft preview only. */
-  render(input: InvoiceInput, options?: { watermark?: string }): Promise<RenderedInvoice>;
+   * `InvoiceValidationError` for an invalid input (or logo, `IF-TEMPLATE-002`). */
+  render(input: InvoiceInput, options?: RenderOptions): Promise<RenderedInvoice>;
+  /** The library's own check of a logo (`IF-TEMPLATE-002`: not a valid PNG/JPEG for its MIME
+   * type, or a CMYK JPEG PDF/A-3 refuses). Empty when it can be drawn. */
+  checkLogo(logo: InvoiceLogo): Promise<InvoiceViolation[]>;
 }

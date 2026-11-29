@@ -12,10 +12,14 @@ import {
   createDrizzleContactRepository,
   createDrizzleDocumentContactRepository,
 } from "@/persistence/repositories/drizzle/contacts-repository";
+import { createDrizzleRepositories } from "@/persistence/repositories/drizzle/create-repositories";
 import { createDrizzleDocumentRepository } from "@/persistence/repositories/drizzle/documents-repository";
+import { createDrizzleUnitOfWork } from "@/persistence/repositories/drizzle/unit-of-work";
 import { createDrizzleWorkspaceRepository } from "@/persistence/repositories/drizzle/workspaces-repository";
 import { user } from "@/persistence/schema/auth";
 import { documents } from "@/persistence/schema/documents";
+import { isDbError } from "@/persistence/foundation/db-errors";
+import { createContactUseCases } from "@/persistence/use-cases/contacts-use-cases";
 
 const db = getDb();
 
@@ -137,6 +141,64 @@ describe("createDrizzleContactRepository", () => {
 
     expect(await repo.deleteById(workspaceB.id, contact.id)).toBeNull();
     expect(await repo.deleteById(workspaceA.id, contact.id)).toMatchObject({ id: contact.id });
+  });
+});
+
+describe("own customer numbers (decisions/0079's \"Logo and customer numbers\")", () => {
+  it("counts per workspace, starting at 1, and hands a value back on rollback", async () => {
+    const a = await createTestWorkspace("Customer Number A");
+    const b = await createTestWorkspace("Customer Number B");
+    const repo = createDrizzleContactRepository(db);
+    expect(await repo.allocateOwnCustomerNumberSequence(a.id)).toBe(1);
+    expect(await repo.allocateOwnCustomerNumberSequence(a.id)).toBe(2);
+    expect(await repo.allocateOwnCustomerNumberSequence(b.id)).toBe(1);
+    await db
+      .transaction(async (tx) => {
+        expect(await createDrizzleContactRepository(tx).allocateOwnCustomerNumberSequence(a.id)).toBe(3);
+        throw new Error("invoice failed");
+      })
+      .catch(() => undefined);
+    expect(await repo.allocateOwnCustomerNumberSequence(a.id)).toBe(3);
+  });
+
+  it("keeps a number unique per workspace, and never overwrites an assigned one", async () => {
+    const workspace = await createTestWorkspace("Customer Number Unique Co");
+    const other = await createTestWorkspace("Customer Number Other Co");
+    const repo = createDrizzleContactRepository(db);
+    const first = await repo.create(baseContactFields({ workspaceId: workspace.id, name: "A GmbH", nameNormalized: "a" }));
+    const second = await repo.create(baseContactFields({ workspaceId: workspace.id, name: "B GmbH", nameNormalized: "b" }));
+    const elsewhere = await repo.create(baseContactFields({ workspaceId: other.id, name: "C GmbH", nameNormalized: "c" }));
+
+    expect(await repo.setOwnCustomerNumber(workspace.id, first.id, "K-00001")).toMatchObject({ ownCustomerNumber: "K-00001" });
+    expect(await repo.setOwnCustomerNumber(workspace.id, first.id, "K-00002")).toBeNull();
+    expect(await repo.setOwnCustomerNumber(other.id, second.id, "K-00002")).toBeNull();
+    const duplicate = await repo.setOwnCustomerNumber(workspace.id, second.id, "K-00001").catch((e: unknown) => e);
+    expect(isDbError(duplicate, "unique")).toBe(true);
+    // Another workspace may hold the same number.
+    expect(await repo.setOwnCustomerNumber(other.id, elsewhere.id, "K-00001")).toMatchObject({ ownCustomerNumber: "K-00001" });
+    expect((await repo.findById(workspace.id, first.id))?.ownCustomerNumber).toBe("K-00001");
+  });
+
+  it("assigns distinct numbers to concurrent contacts and one number to concurrent calls for the same contact", async () => {
+    const workspace = await createTestWorkspace("Customer Number Concurrency Co");
+    const repo = createDrizzleContactRepository(db);
+    const useCases = createContactUseCases({ repos: createDrizzleRepositories(db), uow: createDrizzleUnitOfWork(db) });
+    const [a, b] = await Promise.all([
+      repo.create(baseContactFields({ workspaceId: workspace.id, name: "A GmbH", nameNormalized: "a" })),
+      repo.create(baseContactFields({ workspaceId: workspace.id, name: "B GmbH", nameNormalized: "b" })),
+    ]);
+
+    const numbers = await Promise.all([
+      useCases.assignOwnCustomerNumber({ workspaceId: workspace.id, contactId: a.id }),
+      useCases.assignOwnCustomerNumber({ workspaceId: workspace.id, contactId: a.id }),
+      useCases.assignOwnCustomerNumber({ workspaceId: workspace.id, contactId: b.id }),
+      useCases.assignOwnCustomerNumber({ workspaceId: workspace.id, contactId: b.id }),
+    ]);
+    expect(numbers[0]).toBe(numbers[1]);
+    expect(numbers[2]).toBe(numbers[3]);
+    expect([numbers[0], numbers[2]].sort()).toEqual(["K-00001", "K-00002"]);
+    // The lock made the second call per contact find the number instead of burning one.
+    expect(await repo.allocateOwnCustomerNumberSequence(workspace.id)).toBe(3);
   });
 });
 

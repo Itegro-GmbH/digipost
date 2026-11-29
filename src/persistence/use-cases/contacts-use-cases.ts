@@ -20,6 +20,7 @@
 import {
   COMPARABLE_CONTACT_FIELDS,
   computeContactUpdatePlan,
+  formatOwnCustomerNumber,
   isLikelyBank,
   isOwnCompany,
   normalizeExtractedForMatching,
@@ -84,6 +85,9 @@ export type Contact = {
   paymentTermsDays: number | null;
   relationType: ContactRelationType | null;
   notes: string | null;
+  /** The customer number WE assigned (`K-00001`), or `null`; see `assignOwnCustomerNumber`.
+   * Unrelated to `customerNumber` (ours at a supplier). */
+  ownCustomerNumber: string | null;
   source: "auto" | "manual";
   verifiedAt: Date | null;
   verifiedByUserId: string | null;
@@ -224,6 +228,15 @@ export interface ContactUseCases {
    * stripping, `relationType`'s no-silent-overwrite rule). Throws `document_not_found` if
    * `documentId` does not resolve to `workspaceId`. */
   replaceDocumentLinks(input: ReplaceDocumentLinksInput): Promise<ReplaceDocumentLinksResult>;
+  /** "Kundennummer vergeben" (decisions/0079's "Logo and customer numbers"): gives the contact
+   * the workspace's next customer number (`K-00001`) and returns it, or returns the one it
+   * already has (a number never changes). Throws `not_found` for a contact outside this
+   * workspace. */
+  assignOwnCustomerNumber(input: { workspaceId: string; contactId: string }): Promise<string>;
+  /** The same, inside a transaction the CALLER runs (invoicing's "Festschreiben", so the number
+   * and the invoice commit or roll back together). `null` when the contact does not exist
+   * (anymore) in this workspace. */
+  assignOwnCustomerNumberWithin(repos: Repositories, input: { workspaceId: string; contactId: string }): Promise<string | null>;
 }
 
 function toContact(row: ContactRow): Contact {
@@ -256,6 +269,7 @@ function toContact(row: ContactRow): Contact {
     paymentTermsDays: row.paymentTermsDays,
     relationType: row.relationType as ContactRelationType | null,
     notes: row.notes,
+    ownCustomerNumber: row.ownCustomerNumber,
     source: row.source as "auto" | "manual",
     verifiedAt: row.verifiedAt,
     verifiedByUserId: row.verifiedByUserId,
@@ -330,6 +344,19 @@ export function createContactUseCases(deps: { repos: Repositories; uow: UnitOfWo
     const row = await repos.contact.findById(workspaceId, id);
     if (!row) throw new UseCaseError(CONTACT_ERROR.notFound);
     return row;
+  }
+
+  /** Locks the contact, then either returns its existing customer number or allocates the
+   * next one and sets it. The lock makes a concurrent second assignment wait and then find the
+   * number already set, so it never burns a counter value for nothing. */
+  async function assignWithin(repos: Repositories, workspaceId: string, contactId: string): Promise<string | null> {
+    const locked = await repos.contact.lockById(workspaceId, contactId);
+    if (!locked) return null;
+    if (locked.ownCustomerNumber) return locked.ownCustomerNumber;
+    const number = formatOwnCustomerNumber(await repos.contact.allocateOwnCustomerNumberSequence(workspaceId));
+    const updated = await repos.contact.setOwnCustomerNumber(workspaceId, contactId, number);
+    if (!updated) throw new Error("customer number could not be set on a locked contact without one");
+    return number;
   }
 
   /**
@@ -645,6 +672,16 @@ export function createContactUseCases(deps: { repos: Repositories; uow: UnitOfWo
         await repos.contactProposal.moveContactProposals(sourceId, targetId);
         await repos.contact.deleteById(workspaceId, sourceId);
 
+        // Our own customer number (decisions/0079) is not a comparable field: it follows the
+        // same "fill only an empty target" rule, but only AFTER the source row is gone (the
+        // partial unique index would refuse two rows with the same number for a moment). When
+        // both have one, the target keeps its own; the source's number is retired with the
+        // source, never reused (the counter only goes up).
+        if (!merged.ownCustomerNumber && source.ownCustomerNumber) {
+          const withNumber = await repos.contact.setOwnCustomerNumber(workspaceId, targetId, source.ownCustomerNumber);
+          if (withNumber) return toContact(withNumber);
+        }
+
         return toContact(merged);
       });
     },
@@ -713,6 +750,16 @@ export function createContactUseCases(deps: { repos: Repositories; uow: UnitOfWo
         if (!document) throw new UseCaseError(CONTACT_ERROR.documentNotFound);
         return attemptReplaceDocumentLinks(repos, input);
       });
+    },
+
+    async assignOwnCustomerNumber({ workspaceId, contactId }) {
+      const number = await deps.uow.transaction((repos) => assignWithin(repos, workspaceId, contactId));
+      if (!number) throw new UseCaseError(CONTACT_ERROR.notFound);
+      return number;
+    },
+
+    assignOwnCustomerNumberWithin(repos, { workspaceId, contactId }) {
+      return assignWithin(repos, workspaceId, contactId);
     },
   };
 }

@@ -103,6 +103,19 @@ export interface ContactRepository {
   updateFields(workspaceId: string, id: string, patch: ContactFieldsPatch): Promise<ContactRow | null>;
   /** `null` (not an error) if the contact does not exist in this workspace. */
   deleteById(workspaceId: string, id: string): Promise<ContactRow | null>;
+
+  /** decisions/0079's "Logo and customer numbers": the contact, locked (`for update`) until the
+   * surrounding transaction ends, so two assignments of a customer number to the same contact
+   * wait for each other. Must run inside a transaction. */
+  lockById(workspaceId: string, id: string): Promise<ContactRow | null>;
+  /** The next value of this workspace's customer number counter, starting at 1. Must run
+   * inside the transaction that sets the number: the counter row stays locked until it
+   * commits, and a rollback returns the value. */
+  allocateOwnCustomerNumberSequence(workspaceId: string): Promise<number>;
+  /** Sets `own_customer_number` only while it is still `null` (a number, once assigned, never
+   * changes); `null` when the contact does not exist or already has one. The only write path
+   * of that column besides `create` never setting it and a merge moving it. */
+  setOwnCustomerNumber(workspaceId: string, id: string, value: string): Promise<ContactRow | null>;
 }
 
 export type DocumentContactWithContact = DocumentContactRow & { contactName: string };

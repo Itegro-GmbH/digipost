@@ -43,6 +43,7 @@ export {
 } from "./core/verification";
 export { isOwnCompany, OWN_COMPANY_NAME_SIMILARITY_THRESHOLD } from "./core/own-company";
 export { isLikelyBank } from "./core/bank-detection";
+export { formatOwnCustomerNumber, isOwnCustomerNumber, OWN_CUSTOMER_NUMBER_PREFIX } from "./core/own-customer-number";
 export { checkContactFormats, isPlausibleVatId, isValidIbanFormat } from "./core/format-checks";
 export {
   CONTACT_ACTION_ERROR_CODES,
@@ -57,6 +58,7 @@ export {
   updateContactInputSchema,
   verifyContactInputSchema,
   deleteContactInputSchema,
+  assignOwnCustomerNumberInputSchema,
   markContactAsOwnCompanyInputSchema,
   markContactAsOwnBankInputSchema,
   mergeContactsInputSchema,

@@ -99,8 +99,21 @@ export function paymentTermsText(issueDate: string, termDays: number): string {
   return `Zahlbar ohne Abzug bis zum ${formatGermanDate(addDays(issueDate, termDays))}.`;
 }
 
-export function buildInvoiceInput(input: { number: string; issueDate: string; seller: SellerProfile; content: InvoiceDraftContent }): InvoiceInput {
+/**
+ * The draft as the library's input. `buyerCustomerNumber` is the customer number we assigned to
+ * the buyer's contact (`K-00001`, `src/modules/contacts`), if any: it goes into the buyer
+ * identifier (`buyer.id`, EN 16931 BT-46, `BuyerTradeParty/ID` in the CII XML), which the
+ * `classic` template prints in the info block as "Kundennummer".
+ */
+export function buildInvoiceInput(input: {
+  number: string;
+  issueDate: string;
+  seller: SellerProfile;
+  content: InvoiceDraftContent;
+  buyerCustomerNumber?: string | null;
+}): InvoiceInput {
   const { number, issueDate, seller, content } = input;
+  const buyerCustomerNumber = orUndefined(input.buyerCustomerNumber);
   const buyerEmail = orUndefined(content.buyer.email);
   const sellerRegistration = [seller.registerCourt, seller.registerNumber].filter((part) => !blank(part)).join(" ");
   const notes = content.notes
@@ -135,6 +148,7 @@ export function buildInvoiceInput(input: { number: string; issueDate: string; se
     },
     buyer: {
       name: content.buyer.name.trim(),
+      ...(buyerCustomerNumber ? { id: buyerCustomerNumber } : {}),
       address: {
         street: content.buyer.addressLine1.trim(),
         ...(orUndefined(content.buyer.addressLine2) ? { street2: content.buyer.addressLine2.trim() } : {}),
