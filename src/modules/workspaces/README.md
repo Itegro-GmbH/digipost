@@ -14,7 +14,12 @@ Maintenance triggers:
 - `src/platform/access`'s permission bundles change what this module's actions check
 - The company-profile onboarding/settings fields or the "profile incomplete" banner's
   condition change (decisions/0021-extraction-direction-and-invoice-fields.md, C2)
-Last verified: 2026-11-27, decisions/0082-several-admins-per-workspace.md: a workspace may have
+Last verified: 2026-11-29, decisions/0079-outgoing-invoices.md's "Own invoice template and payment
+reference": the company profile gained `company_managing_directors` (migration
+`0037_next_martin_li.sql`, "Geschäftsführer / Vertretungsberechtigte" on "Firmendaten", one free
+text line of at most 300 characters, full-replace like the other fields, also in the MCP tool
+`update_company_profile`), printed in the footer of the `hell` invoice layout (section 35a GmbHG).
+Previously 2026-11-27, decisions/0082-several-admins-per-workspace.md: a workspace may have
 several admins and never fewer than one. The partial unique index `workspace_members_one_admin_key`
 is dropped (migration `0035_cuddly_lady_deathstrike.sql`). New `setMemberRoleAction`
 (`members.manage`) and `WorkspaceUseCases.setMemberRole` ("Zum Admin machen"/"Admin-Rechte

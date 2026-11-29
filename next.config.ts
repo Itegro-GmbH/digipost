@@ -103,6 +103,9 @@ const MCP_CORS_HEADERS = [
 // a Cloudflare quick tunnel) unhydrated: forms fall back to a native GET submit. Allowing
 // APP_URL's own hostname fixes that; dev-only, ignored by `next build`.
 const EINVOICE_DATA_FILES = "./node_modules/@itegro/einvoice/{assets,schematron}/**/*";
+// decisions/0079's "Own invoice template": the fonts of Digipost's own `hell` layout, read by
+// path at runtime (`src/modules/invoicing/server/templates/hell.ts`), so invisible to the tracer.
+const INVOICE_TEMPLATE_FONTS = "./src/modules/invoicing/assets/fonts/**/*";
 
 const devAppHost = isDev && process.env.APP_URL ? new URL(process.env.APP_URL).hostname : null;
 
@@ -125,9 +128,9 @@ const nextConfig: NextConfig = {
   // external so no bundler rewrites the package's own module paths (the package's README).
   serverExternalPackages: ["@itegro/einvoice"],
   outputFileTracingIncludes: {
-    "/dashboard/invoices": [EINVOICE_DATA_FILES],
-    "/dashboard/invoices/**": [EINVOICE_DATA_FILES],
-    "/api/invoices/**": [EINVOICE_DATA_FILES],
+    "/dashboard/invoices": [EINVOICE_DATA_FILES, INVOICE_TEMPLATE_FONTS],
+    "/dashboard/invoices/**": [EINVOICE_DATA_FILES, INVOICE_TEMPLATE_FONTS],
+    "/api/invoices/**": [EINVOICE_DATA_FILES, INVOICE_TEMPLATE_FONTS],
   },
 
   async headers() {

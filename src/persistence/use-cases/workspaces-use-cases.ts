@@ -73,6 +73,8 @@ export const COMPANY_ALIAS_MIN_LENGTH = 3;
 /** `companyProfileText`'s max length (decisions/0034): free text that only ever helps the
  * model find things (never decides anything on its own), so a generous but bounded size. */
 export const COMPANY_PROFILE_TEXT_MAX_LENGTH = 1000;
+/** `companyManagingDirectors`' max length: a few names on one line. */
+export const COMPANY_MANAGING_DIRECTORS_MAX_LENGTH = 300;
 
 /** Cap on pending invitations per workspace at once (PRD). */
 export const MAX_PENDING_INVITATIONS = 50;
@@ -128,6 +130,9 @@ export type CompanyProfile = {
   taxNumber: string | null;
   registerCourt: string | null;
   registerNumber: string | null;
+  /** The managing directors or other representatives, one free text line (decisions/0079's
+   * "Own invoice template": printed in the `hell` invoice footer, section 35a GmbHG). */
+  managingDirectors: string | null;
   profileText: string | null;
 };
 
@@ -249,6 +254,7 @@ export interface WorkspaceUseCases {
     taxNumber?: string | null;
     registerCourt?: string | null;
     registerNumber?: string | null;
+    managingDirectors?: string | null;
     profileText?: string | null;
   }): Promise<CompanyProfile>;
   /** decisions/0044: sets which payment suggestions are confirmed without a human. The caller
@@ -464,6 +470,7 @@ function companyProfileFieldsFromRow(row: WorkspaceRow): CompanyProfileFields {
     companyTaxNumber: row.companyTaxNumber,
     companyRegisterCourt: row.companyRegisterCourt,
     companyRegisterNumber: row.companyRegisterNumber,
+    companyManagingDirectors: row.companyManagingDirectors,
     companyProfileText: row.companyProfileText,
   };
 }
@@ -483,6 +490,7 @@ function toCompanyProfile(row: WorkspaceRow): CompanyProfile {
     taxNumber: row.companyTaxNumber,
     registerCourt: row.companyRegisterCourt,
     registerNumber: row.companyRegisterNumber,
+    managingDirectors: row.companyManagingDirectors,
     profileText: row.companyProfileText,
   };
 }
@@ -766,6 +774,7 @@ export function createWorkspaceUseCases(deps: {
       taxNumber,
       registerCourt,
       registerNumber,
+      managingDirectors,
       profileText,
     }) {
       // Normalized/validated BEFORE any write (each throws its own stable code on the first
@@ -798,6 +807,7 @@ export function createWorkspaceUseCases(deps: {
         companyTaxNumber: trimmedOrNull(taxNumber),
         companyRegisterCourt: trimmedOrNull(registerCourt),
         companyRegisterNumber: trimmedOrNull(registerNumber),
+        companyManagingDirectors: trimmedOrNull(managingDirectors)?.slice(0, COMPANY_MANAGING_DIRECTORS_MAX_LENGTH) ?? null,
         // Sliced here too (not only Zod's `.max()`), the same "use cases are the last line of
         // defense" discipline this file's header comment states - a caller bypassing the
         // action's own Zod schema must still never write more than the documented cap.

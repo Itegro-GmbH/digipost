@@ -106,6 +106,7 @@ export const updateCompanyProfileTool = defineWorkspaceTool({
     taxNumber: optionalText(30),
     registerCourt: optionalText(120),
     registerNumber: optionalText(30),
+    managingDirectors: optionalText(300).describe("Managing directors or other authorized representatives, printed on invoices"),
     profileText: optionalText(1000).describe("Free text describing what the company does"),
   }),
   permission: PERMISSIONS.companyProfileManage,

@@ -24,6 +24,11 @@
 // `src/modules/contacts` assign that contact's customer number (`assignOwnCustomerNumberWithin`,
 // same transaction) and puts it into the input as the buyer identifier (BT-46).
 //
+// Layout (decisions/0079's "Own invoice template"): the issuing transaction also reads the
+// workspace's layout (`classic` or `hell`) and, for `hell`, the seller data it prints beyond the
+// input (managing directors, website, register court and number), renders with it and freezes
+// all of it on the invoice row, like the logo.
+//
 // Neutral-Entrypoint-Regel (WEBAPP_TEMPLATE_SPEC.md §5.4): only `Repositories`/`UnitOfWork`, the
 // injected `ObjectStorage` and `InvoiceRenderer` ports, the sibling `DocumentUseCases` and
 // `ContactUseCases`, and pure
@@ -46,6 +51,8 @@ import {
   issueDateFor,
   logoExtension,
   missingSellerFields,
+  normalizeAccentColor,
+  templateSpecFor,
   validateInvoiceLogo,
   INVOICE_LOGO_ERRORS,
   type InvoiceLogo,
@@ -58,6 +65,9 @@ import {
   type InvoiceDraftView,
   type InvoiceRenderer,
   type InvoiceSellerSummary,
+  type InvoiceTemplateSeller,
+  type InvoiceTemplateSettings,
+  type InvoiceTemplateSpec,
   type InvoiceTotalsCents,
   type InvoiceType,
   type InvoiceViolation,
@@ -93,6 +103,8 @@ export const INVOICE_ERROR = {
   logoTooLarge: INVOICE_LOGO_ERRORS.tooLarge,
   logoUnsupportedType: INVOICE_LOGO_ERRORS.unsupportedType,
   logoRejected: INVOICE_LOGO_ERRORS.rejected,
+  /** Not `#rrggbb`. */
+  accentColorInvalid: "accent_color_invalid",
 } as const;
 export type InvoiceErrorCode = (typeof INVOICE_ERROR)[keyof typeof INVOICE_ERROR];
 
@@ -158,6 +170,11 @@ export interface InvoiceUseCases {
   /** Removes the workspace's invoice logo for future invoices. The object stays: issued
    * invoices may still point at it. */
   removeLogo(workspaceId: string): Promise<void>;
+  /** The workspace's current layout and accent color (`null`: the layout's default). */
+  getTemplateSettings(workspaceId: string): Promise<InvoiceTemplateSettings>;
+  /** Sets the layout and accent color for drafts and invoices issued from now on. Issued
+   * invoices keep theirs. Throws `UseCaseError` `accent_color_invalid`. */
+  setTemplateSettings(input: { workspaceId: string; settings: InvoiceTemplateSettings }): Promise<InvoiceTemplateSettings>;
   /** "Als Kontakt anlegen": creates a contact from the draft's freehand buyer (through
    * `src/modules/contacts`) and links the draft to it, so the invoice gets a customer number. */
   createContactFromBuyer(input: { workspaceId: string; draftId: string; userId: string }): Promise<{ contactId: string; content: InvoiceDraftContent }>;
@@ -189,6 +206,17 @@ function toSellerProfile(workspace: WorkspaceRow): SellerProfile {
     registerCourt: workspace.companyRegisterCourt,
     registerNumber: workspace.companyRegisterNumber,
     ibans: workspace.companyIbans,
+  };
+}
+
+/** The seller data the `hell` layout prints beyond the e-invoice input, as of now. */
+function toTemplateSeller(workspace: WorkspaceRow): InvoiceTemplateSeller {
+  const trimmed = (value: string | null): string | null => (value && value.trim().length > 0 ? value.trim() : null);
+  return {
+    managingDirectors: trimmed(workspace.companyManagingDirectors),
+    website: trimmed(workspace.companyDomains[0] ?? null),
+    registerCourt: trimmed(workspace.companyRegisterCourt),
+    registerNumber: trimmed(workspace.companyRegisterNumber),
   };
 }
 
@@ -278,6 +306,12 @@ export function createInvoiceUseCases(deps: InvoiceUseCaseDeps): InvoiceUseCases
     return { stored, logo: { data, mime: stored.mime } };
   }
 
+  /** The layout in effect right now for this workspace (read through `repos`: inside the
+   * issuing transaction, the transaction-bound ones, with the workspace row already locked). */
+  async function currentTemplate(repos: Repositories, workspace: WorkspaceRow): Promise<InvoiceTemplateSpec> {
+    return templateSpecFor(await repos.invoice.findTemplateSettings(workspace.id), toTemplateSeller(workspace));
+  }
+
   /** Removes objects written by a transaction that then failed. Best effort: an orphaned object
    * under the workspace prefix is harmless and goes with the workspace at the latest. */
   async function discard(keys: string[]): Promise<void> {
@@ -322,8 +356,10 @@ export function createInvoiceUseCases(deps: InvoiceUseCaseDeps): InvoiceUseCases
         // The logo in effect right now, frozen with this invoice (a cancellation, too, prints
         // the logo of its own issue day, not the original's).
         const logo = await currentLogo(repos, workspaceId);
+        // The layout, likewise: the one in effect on this invoice's own issue day.
+        const template = await currentTemplate(repos, workspace);
 
-        const rendered = await deps.renderer.render(input, logo ? { logo: logo.logo } : undefined);
+        const rendered = await deps.renderer.render(input, { template, ...(logo ? { logo: logo.logo } : {}) });
         const xmlBytes = textEncoder.encode(rendered.xml);
         const pdfStorageKey = invoiceFileKey({ workspaceId, invoiceId, format: "pdf" });
         const xmlStorageKey = invoiceFileKey({ workspaceId, invoiceId, format: "xml" });
@@ -378,6 +414,7 @@ export function createInvoiceUseCases(deps: InvoiceUseCaseDeps): InvoiceUseCases
           pdfSha256: fileHash(rendered.pdf),
           xmlSha256: fileHash(xmlBytes),
           logo: logo?.stored ?? null,
+          template,
           documentId: document.documentId,
           createdByUserId: userId,
           createdByEmail: userEmail,
@@ -473,10 +510,14 @@ export function createInvoiceUseCases(deps: InvoiceUseCaseDeps): InvoiceUseCases
     async renderDraftPreview(workspaceId, draftId) {
       const draft = await requireDraft(workspaceId, draftId);
       const workspace = await requireWorkspace(workspaceId);
-      const [customerNumber, logo] = await Promise.all([existingCustomerNumber(workspaceId, draft.contactId), currentLogo(deps.repos, workspaceId)]);
+      const [customerNumber, logo, template] = await Promise.all([
+        existingCustomerNumber(workspaceId, draft.contactId),
+        currentLogo(deps.repos, workspaceId),
+        currentTemplate(deps.repos, workspace),
+      ]);
       try {
         const input = draftInput(toSellerProfile(workspace), parseStoredDraftContent(draft.content), DRAFT_PREVIEW_NUMBER, customerNumber);
-        const rendered = await deps.renderer.render(input, { watermark: "ENTWURF", ...(logo ? { logo: logo.logo } : {}) });
+        const rendered = await deps.renderer.render(input, { watermark: "ENTWURF", template, ...(logo ? { logo: logo.logo } : {}) });
         return rendered.pdf;
       } catch (err) {
         if (err instanceof InvoiceValidationError) throw new InvoiceInvalidError(err.violations);
@@ -627,6 +668,19 @@ export function createInvoiceUseCases(deps: InvoiceUseCaseDeps): InvoiceUseCases
     async removeLogo(workspaceId) {
       await requireWorkspace(workspaceId);
       await deps.repos.invoice.setLogo(workspaceId, null);
+    },
+
+    async getTemplateSettings(workspaceId) {
+      return deps.repos.invoice.findTemplateSettings(workspaceId);
+    },
+
+    async setTemplateSettings({ workspaceId, settings }) {
+      const accentColor = settings.accentColor === null ? null : normalizeAccentColor(settings.accentColor);
+      if (settings.accentColor !== null && accentColor === null) throw new UseCaseError(INVOICE_ERROR.accentColorInvalid);
+      await requireWorkspace(workspaceId);
+      const next = { template: settings.template, accentColor };
+      await deps.repos.invoice.setTemplateSettings(workspaceId, next);
+      return next;
     },
 
     async createContactFromBuyer({ workspaceId, draftId, userId }) {

@@ -75,6 +75,11 @@ export const workspaces = pgTable("workspaces", {
   companyTaxNumber: text(),
   companyRegisterCourt: text(),
   companyRegisterNumber: text(),
+  // The managing directors or other authorized representatives, as one free text line
+  // ("Erika Muster, Max Muster"). Printed in the footer of the `hell` invoice layout
+  // (section 35a GmbHG requires them on a GmbH's business letters), decisions/0079's "Own
+  // invoice template". Nullable: optional for every workspace.
+  companyManagingDirectors: text(),
   // Free text (max 1000 chars, trimmed): helps the AI recognize "das sind wir" (brand names,
   // "our bank is X", what the business does) but is NEVER consulted by `isOwnCompany` itself
   // (decisions/0034's central rule: structured data decides, free text only helps the model

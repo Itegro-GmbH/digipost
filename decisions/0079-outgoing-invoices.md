@@ -5,8 +5,8 @@ Lifecycle: active
 Owner: src/modules/invoicing
 Scope: `/dashboard/invoices/**`, `GET /api/invoices/[id]/file`, `GET /api/invoices/drafts/[id]/preview`,
 `GET /api/invoices/export`, `/api/invoices/logo`, the tables `invoice_drafts`,
-`invoice_number_sequences`, `invoices`, `invoice_events`, `invoice_settings` (migrations 0026, 0027
-and 0036), `DocumentUseCases.createForIssuedInvoice`, the invoice confirmation of
+`invoice_number_sequences`, `invoices`, `invoice_events`, `invoice_settings` (migrations 0026, 0027,
+0036 and 0037), the invoice layouts (`classic`, `hell`), `DocumentUseCases.createForIssuedInvoice`, the invoice confirmation of
 `WorkspaceUseCases.deleteWorkspace`, and our own customer numbers on contacts
 (`contacts.own_customer_number`, `contact_customer_number_sequences`, owner `src/modules/contacts`)
 Canonical responsibility: Active source for how Digipost issues and cancels its users' own
@@ -17,7 +17,10 @@ Maintenance triggers:
 - The number format, the issue-date rule, or the cancellation type code changes
 - A new write path touches `invoices` or `invoice_events`
 - German VAT or GoBD requirements for invoices change
-Last verified: 2026-11-29, added "Logo and customer numbers" (migration `0036_empty_hairball.sql`,
+Last verified: 2026-11-29, added "Own invoice template and payment reference" (migration
+`0037_next_martin_li.sql`, `src/modules/invoicing/core/templates.ts`,
+`src/modules/invoicing/server/templates/hell.ts`, the tests named there). Previously 2026-11-29,
+added "Logo and customer numbers" (migration `0036_empty_hairball.sql`,
 `src/modules/invoicing/core/logo.ts`, `src/modules/contacts/core/own-customer-number.ts`, the
 tests named there). Previously 2026-11-05, initial version, against `src/modules/invoicing/**`,
 `src/persistence/use-cases/invoices-use-cases.ts`, `src/persistence/schema/invoices.ts`,
@@ -219,6 +222,109 @@ hash check, the upload's refusals), `src/modules/contacts/tests/own-customer-num
 the trigger refusing an UPDATE of them) and `contacts-repository.db.test.ts` (counter, unique
 index, concurrency), the workspace cascade test, and `tests/e2e/invoices.spec.ts` (upload, "Als
 Kontakt anlegen", `K-00001` on the issued invoice and the contact).
+
+## Own invoice template and payment reference
+
+Added 2026-11-29, for the first real outgoing invoice. User decisions: Digipost gets its own
+invoice layout "hell" (a white page, the logo top left, a configurable accent color), chosen per
+workspace; the payment reference names the customer number too; the company data gains the
+managing directors. `@itegro/einvoice` is still used exactly as published (0.1.0), through its
+public API only.
+
+**Two layouts, chosen per workspace.**
+
+- `classic` is the library's own `classic` template, exactly as before. It stays the default:
+  every existing workspace keeps it until an admin switches (`invoice_settings.template`, not
+  null, default `'classic'`).
+- `hell` is Digipost's own react-pdf layout (`src/modules/invoicing/server/templates/hell.ts`).
+  The renderer adapter builds it only from public library functions: `generateXml(input)` (the
+  validated CII XML, Schematron included), `toViewModel(calculate(normalize(input)))` (every
+  text on the page, German and formatted, so the layout holds no business logic and no amount),
+  our own react-pdf `Document`, then `toPdfA3(basePdf, { xml, profile, meta, documentId })`.
+  The XML is the same e-invoice in both layouts; only the visual PDF differs.
+- An admin chooses the layout and the accent color ("Rechnungsvorlage" on "Firmendaten", next to
+  the logo, `setInvoiceTemplateAction`, `company_profile.manage` like the rest of that page: it
+  changes what every member's invoices look like). The color is `#rrggbb`, stored lower case
+  (`invoice_settings.accent_color`, a check constraint), `null` meaning the default `#0b6b48`.
+  Drafts' previews use the current choice.
+- Layout of `hell`: logo top left (30 pt high; the company name in its place without a logo), the
+  seller's address and website small and grey top right, the sender line, the recipient with a
+  small uppercase label in the accent color, the info rows (label grey, value bold), the title
+  with a round dot and the number in the accent color, the line table with a lightly tinted
+  header row (repeated on every page) and hairlines, the totals with "Zahlbetrag" as a filled
+  accent block, the payment block, the notes, and a footer on every page: an accent line and up
+  to four columns (company, address and "Sitz: <city>" for a registered company; "Geschäftsführer:"
+  with the names; register court and number, VAT id, tax number; "Bankverbindung" with IBAN and
+  BIC), the embedded-XML note and "Seite n von m". A line row never splits across pages; the
+  totals and the payment block move to the next page as a whole.
+- Fonts: Plus Jakarta Sans (400, 700) for text and Hanken Grotesk (600, 700) for the title and
+  headings, both SIL Open Font License 1.1, as static latin-subset WOFF files in the repository
+  (`src/modules/invoicing/assets/fonts/`, each with its licence file), registered with react-pdf
+  by absolute path and traced into the Next build (`outputFileTracingIncludes`, the same routes as
+  the library's own data files). The latin subset covers German and Western European text
+  (including the euro sign); a character outside it (for example a Polish or Czech letter in a
+  buyer's name) would not render in `hell`, while `classic` (DejaVu Sans) still covers it. If
+  that becomes a need, the latin-ext files are the follow-up.
+- No payment QR code (GiroCode): deliberately left out for now.
+
+**The managing directors.** Section 35a GmbHG requires a GmbH's business letters, invoices
+included, to name all managing directors. "Firmendaten" (owner `src/modules/workspaces`) gains
+"Geschäftsführer / Vertretungsberechtigte" next to the register court and number
+(`workspaces.company_managing_directors`, one free text line, at most 300 characters, optional,
+full-replace like every other profile field, also in the MCP tool `update_company_profile`).
+`hell` prints it in its footer; `classic` cannot (the library's template has no such field), so
+a GmbH that needs it uses `hell`.
+
+**GoBD, reproducibility.** The same principle as the logo: an issued invoice must re-render
+byte-identically from its record. The issuing transaction reads the layout in effect (with the
+workspace row locked), renders with it and freezes it on the invoice row at INSERT, in nullable
+columns that are never updated (the append-only trigger of migration 0027 covers them like every
+other column):
+
+- `template_id` (`classic` or `hell`; `null` for an invoice issued before the setting existed,
+  which is `classic`),
+- for `hell` only: `template_version` (`HELL_TEMPLATE_VERSION`, bumped with every visible change
+  to the layout), `template_accent_color`, and `template_seller`, the seller data the layout prints
+  that the stored `einvoice_input` does not hold (managing directors, website, register court and
+  number as separate parts; name, address, VAT id, tax number and bank are in the input).
+
+A check constraint keeps the four consistent (`classic` with none of the other three, `hell` with
+all of them and a valid color). Rendering is deterministic like the library's own `generate()`:
+the PDF's creation and modification date are the issue date at 00:00 UTC, and its document id is a
+hash over the XML, the template fingerprint (id, version, color, seller data, the logo's SHA-256)
+and the version, plus the watermark of a draft preview. A cancellation is laid out with the layout
+in effect on its own issue day, like its logo. The renderer only knows the current version of
+`hell`; re-rendering an invoice of an older version needs that version's code from git history.
+The archived PDF and its hash stay the record either way.
+
+**PDF/A-3B.** `toPdfA3` is the library's own, veraPDF-checked post-processing (XMP, output intent,
+the embedded `factur-x.xml`); react-pdf embeds the WOFF fonts as subsets. The output of `hell` has
+not been run through veraPDF in this change (no Java runtime in the development environment); the
+check is listed as an open item before relying on it beyond the first invoices.
+
+**The payment reference ("Verwendungszweck", BT-83).** It was the invoice number. It is now
+`Rn.: <invoice number> Kn.: <customer number>` when the buyer has a customer number, else
+`Rn.: <invoice number>` (`paymentReference`, `core/einvoice-input.ts`). It is part of the input,
+so it appears in the XML and in the PDF's payment block of either layout. A cancellation uses its
+own number and the original buyer's customer number.
+
+Consequences: an issued invoice now also depends on the layout code of its version; a visible
+change to `hell` without a version bump would make an issued invoice re-render differently, which
+is why the version constant sits next to the layout and is part of the document id. `@react-pdf/
+renderer` is a direct dependency (same version the library resolves, 4.9.0), because the layout
+code imports it.
+
+Verification: `src/modules/invoicing/tests/hell-template.test.ts` (the real renderer: the embedded
+XML extracted with `extractXml` is exactly the returned XML, the inbox reads it back, two renders
+of the same input are byte-identical, color, seller data, watermark and layout each change the
+PDF but never the XML, a 40-line invoice spans several pages, a cancellation, an invalid input and
+an unknown version are refused, the fonts and licences are present), `einvoice-input.test.ts`
+(`paymentReference`, on the invoice and the cancellation), `invoices-use-cases.test.ts` (classic by
+default, `hell` frozen per invoice with version, color and seller data, later changes touch
+nothing issued, the preview uses the current layout, color validation),
+`invoices-repository.db.test.ts` (the columns, their check constraints, the settings row next to
+the logo, the trigger refusing an UPDATE of them), `workspaces-use-cases.test.ts` and
+`workspaces-repository.db.test.ts` (the managing directors).
 
 ## Consequences
 

@@ -38,6 +38,7 @@ export type CompanyProfileFields = {
   companyTaxNumber: string | null;
   companyRegisterCourt: string | null;
   companyRegisterNumber: string | null;
+  companyManagingDirectors: string | null;
   companyProfileText: string | null;
 };
 export type CreateMembershipRow = { workspaceId: string; userId: string; role: WorkspaceMemberRow["role"] };

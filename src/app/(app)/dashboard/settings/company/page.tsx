@@ -5,8 +5,8 @@ import { PERMISSIONS } from "@/platform/access";
 import { requireWorkspaceMember } from "@/platform/access/server";
 import { getCompanyProfileProjection } from "@/modules/workspaces/server";
 import { CompanyProfileForm, WorkspaceDangerZone } from "@/modules/workspaces/client";
-import { countIssuedInvoicesProjection, getInvoiceLogoInfoProjection } from "@/modules/invoicing/server";
-import { InvoiceLogoSettings } from "@/modules/invoicing/client";
+import { countIssuedInvoicesProjection, getInvoiceLogoInfoProjection, getInvoiceTemplateSettingsProjection } from "@/modules/invoicing/server";
+import { InvoiceLogoSettings, InvoiceTemplateSettings } from "@/modules/invoicing/client";
 
 /** "Firmendaten" (C2, decisions/0021-extraction-direction-and-invoice-fields.md): admin-only,
  * 404s for a non-admin visiting the URL directly - same pattern as `/dashboard/settings/intake`
@@ -34,6 +34,7 @@ export default async function CompanySettingsPage() {
     taxNumber: null,
     registerCourt: null,
     registerNumber: null,
+    managingDirectors: null,
     profileText: null,
   };
 
@@ -47,6 +48,8 @@ export default async function CompanySettingsPage() {
       {/* decisions/0079's "Logo and customer numbers": the seller data on every invoice comes
           from this page, so its logo is set here too (owned by src/modules/invoicing). */}
       <InvoiceLogoSettings logoVersion={(await getInvoiceLogoInfoProjection(access.workspace.id))?.sha256 ?? null} />
+      {/* decisions/0079's "Own invoice template": the layout of every invoice issued from now on. */}
+      <InvoiceTemplateSettings settings={await getInvoiceTemplateSettingsProjection(access.workspace.id)} />
       {access.permissions.includes(PERMISSIONS.workspaceManage) ? (
         <WorkspaceDangerZone workspaceName={access.workspace.name} issuedInvoiceCount={await countIssuedInvoicesProjection(access.workspace.id)} />
       ) : null}

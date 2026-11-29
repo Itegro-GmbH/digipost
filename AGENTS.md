@@ -9,7 +9,10 @@ Maintenance triggers:
 - Repository-wide safety or workflow rules change
 - STRUCTURE.md or the structure checker lands and changes what is machine-enforced
 - Documentation governance rules in DOC_RULES.md change
-Last verified: 2026-11-29, decisions/0079-outgoing-invoices.md's "Logo and customer numbers":
+Last verified: 2026-11-29, decisions/0079-outgoing-invoices.md's "Own invoice template and payment
+reference": the invoicing owner bullet names the two invoice layouts and their frozen record (no
+new table; `invoice_settings` and `invoices` gained columns). Previously 2026-11-29,
+decisions/0079-outgoing-invoices.md's "Logo and customer numbers":
 `invoice_settings` added to invoicing's tables and `contact_customer_number_sequences` to the
 contacts tables in "only the owning module writes", the invoice logo and own customer numbers to
 the two owner bullets. Previously 2026-11-27, decisions/0082-several-admins-per-workspace.md: a
@@ -130,8 +133,11 @@ detail; `decisions/README.md` indexes the ADR behind each one):
   invoice, the archive ZIP; every member may write invoices (`invoices.manage`, both roles); each
   issued invoice also becomes an inbox document through `DocumentUseCases.createForIssuedInvoice`;
   the company logo (set on "Firmendaten", content-addressed, frozen on each issued invoice) and
-  the buyer's customer number (assigned through `ContactUseCases`, printed as BT-46),
-  decisions/0079-outgoing-invoices.md.
+  the buyer's customer number (assigned through `ContactUseCases`, printed as BT-46); the
+  layout per workspace (`classic`, the library's own, or `hell`, Digipost's react-pdf layout in
+  `server/templates/hell.ts`, built only from the library's public API), frozen on each issued
+  invoice with its version (`HELL_TEMPLATE_VERSION`: bump it with every visible change), accent
+  color and seller data, decisions/0079-outgoing-invoices.md.
 - `src/modules/ledger` - the internal double-entry books (decisions/0080-ledger-double-entry-bookkeeping.md),
   enabled per workspace (`ledger_settings`, off by default) and admin-only end to end like the
   other finance owners (`finance.read`/`finance.manage`): the SKR 04 chart, journal entries with

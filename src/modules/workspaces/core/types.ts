@@ -47,5 +47,7 @@ export type CompanyProfileView = {
   taxNumber: string | null;
   registerCourt: string | null;
   registerNumber: string | null;
+  /** decisions/0079's "Own invoice template": printed in the `hell` invoice footer. */
+  managingDirectors: string | null;
   profileText: string | null;
 };

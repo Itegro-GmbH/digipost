@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildCancellationInput, buildInvoiceInput, checkDraft, emptyDraftContent, missingSellerFields, type InvoiceDraftContent, type SellerProfile } from "@/modules/invoicing";
+import { buildCancellationInput, buildInvoiceInput, checkDraft, emptyDraftContent, missingSellerFields, paymentReference, type InvoiceDraftContent, type SellerProfile } from "@/modules/invoicing";
 
 const SELLER: SellerProfile = {
   name: "Muster GmbH",
@@ -83,7 +83,7 @@ describe("buildInvoiceInput", () => {
         legalRegistration: { id: "Amtsgericht Berlin HRB 12345" },
       },
       buyer: { name: "Kunde KG", contact: { email: "rechnung@kunde.de" }, electronicAddress: { scheme: "EM", value: "rechnung@kunde.de" } },
-      payment: { means: "transfer", iban: "DE89370400440532013000", terms: "Zahlbar ohne Abzug bis zum 19.11.2026.", reference: "2026-0001" },
+      payment: { means: "transfer", iban: "DE89370400440532013000", terms: "Zahlbar ohne Abzug bis zum 19.11.2026.", reference: "Rn.: 2026-0001" },
       lines: [{ name: "Beratung", quantity: "2", unit: "HUR", unitPrice: "95.00", vat: { category: "S", rate: "19" } }],
     });
     expect(input.buyer.vatId).toBeUndefined();
@@ -141,6 +141,30 @@ describe("buildCancellationInput", () => {
     expect(cancellation.lines.map((line) => line.quantity)).toEqual(["-2", "-1.5"]);
     expect(cancellation.lines.map((line) => line.unitPrice)).toEqual(["95.00", "10"]);
     expect(cancellation.dueDate).toBeUndefined();
-    expect(cancellation.payment?.reference).toBe("2026-0002");
+    expect(cancellation.payment?.reference).toBe("Rn.: 2026-0002");
+  });
+
+  it("names the cancellation's own number and the original's customer number in the payment reference", () => {
+    const original = buildInvoiceInput({ number: "2026-0001", issueDate: "2026-11-05", seller: SELLER, content: draft(), buyerCustomerNumber: "K-00042" });
+    expect(buildCancellationInput({ original, number: "2026-0002", issueDate: "2026-11-20" }).payment?.reference).toBe("Rn.: 2026-0002 Kn.: K-00042");
+  });
+});
+
+describe("paymentReference (BT-83, \"Verwendungszweck\")", () => {
+  it("is the invoice number alone without a customer number", () => {
+    expect(paymentReference("2026-0001")).toBe("Rn.: 2026-0001");
+    expect(paymentReference("2026-0001", null)).toBe("Rn.: 2026-0001");
+    expect(paymentReference("2026-0001", "  ")).toBe("Rn.: 2026-0001");
+  });
+
+  it("adds the customer number when the buyer has one", () => {
+    expect(paymentReference("2026-0001", " K-00001 ")).toBe("Rn.: 2026-0001 Kn.: K-00001");
+  });
+
+  it("is what the input carries as the payment reference", () => {
+    const withNumber = buildInvoiceInput({ number: "2026-0007", issueDate: "2026-11-05", seller: SELLER, content: draft(), buyerCustomerNumber: "K-00003" });
+    expect(withNumber.payment?.reference).toBe("Rn.: 2026-0007 Kn.: K-00003");
+    const without = buildInvoiceInput({ number: "2026-0007", issueDate: "2026-11-05", seller: SELLER, content: draft() });
+    expect(without.payment?.reference).toBe("Rn.: 2026-0007");
   });
 });

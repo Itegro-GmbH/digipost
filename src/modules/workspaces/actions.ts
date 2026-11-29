@@ -157,6 +157,7 @@ export async function updateCompanyProfileAction(
       taxNumber: parsed.data.taxNumber,
       registerCourt: parsed.data.registerCourt,
       registerNumber: parsed.data.registerNumber,
+      managingDirectors: parsed.data.managingDirectors,
       profileText: parsed.data.profileText,
     });
     revalidatePath("/dashboard/settings/company");

@@ -2,6 +2,7 @@
 // src/modules/invoicing (decisions/0079-outgoing-invoices.md). Like the real tables it offers no
 // way to change or remove an issued row. `snapshot`/`restore` let a test's Unit of Work roll the
 // fake back when a transaction throws, the way Postgres would.
+import { DEFAULT_INVOICE_TEMPLATE_SETTINGS, type InvoiceTemplateSettings } from "@/modules/invoicing";
 import type { InvoiceDraftRow, InvoiceEventRow, InvoiceRepository, InvoiceRow, StoredInvoiceLogo } from "@/persistence/repositories/contracts";
 
 type State = {
@@ -10,6 +11,7 @@ type State = {
   events: InvoiceEventRow[];
   sequences: Map<string, number>;
   logos: Map<string, StoredInvoiceLogo>;
+  templates: Map<string, InvoiceTemplateSettings>;
 };
 
 export function createFakeInvoiceRepository(): {
@@ -18,7 +20,7 @@ export function createFakeInvoiceRepository(): {
   snapshot(): State;
   restore(snapshot: State): void;
 } {
-  const state: State = { drafts: [], invoices: [], events: [], sequences: new Map(), logos: new Map() };
+  const state: State = { drafts: [], invoices: [], events: [], sequences: new Map(), logos: new Map(), templates: new Map() };
 
   function withCounterpart(row: InvoiceRow) {
     const cancellation = state.invoices.find((other) => other.workspaceId === row.workspaceId && other.cancelsInvoiceId === row.id) ?? null;
@@ -57,9 +59,19 @@ export function createFakeInvoiceRepository(): {
       state.sequences.set(key, next);
       return next;
     },
-    async insertInvoice({ logo, ...input }) {
+    async insertInvoice({ logo, template, ...input }) {
       if (state.invoices.some((row) => row.workspaceId === input.workspaceId && row.number === input.number)) throw new Error("duplicate invoice number");
-      const row: InvoiceRow = { ...input, logoStorageKey: logo?.storageKey ?? null, logoSha256: logo?.sha256 ?? null, logoMime: logo?.mime ?? null, createdAt: new Date() };
+      const row: InvoiceRow = {
+        ...input,
+        logoStorageKey: logo?.storageKey ?? null,
+        logoSha256: logo?.sha256 ?? null,
+        logoMime: logo?.mime ?? null,
+        templateId: template.id,
+        templateVersion: template.id === "hell" ? template.version : null,
+        templateAccentColor: template.id === "hell" ? template.accentColor : null,
+        templateSeller: template.id === "hell" ? template.seller : null,
+        createdAt: new Date(),
+      };
       state.invoices.push(row);
       return row;
     },
@@ -99,6 +111,12 @@ export function createFakeInvoiceRepository(): {
       if (logo) state.logos.set(workspaceId, logo);
       else state.logos.delete(workspaceId);
     },
+    async findTemplateSettings(workspaceId) {
+      return { ...(state.templates.get(workspaceId) ?? DEFAULT_INVOICE_TEMPLATE_SETTINGS) };
+    },
+    async setTemplateSettings(workspaceId, settings) {
+      state.templates.set(workspaceId, { ...settings });
+    },
   };
 
   return {
@@ -110,6 +128,7 @@ export function createFakeInvoiceRepository(): {
       events: [...state.events],
       sequences: new Map(state.sequences),
       logos: new Map(state.logos),
+      templates: new Map(state.templates),
     }),
     restore(snapshot) {
       state.drafts.splice(0, state.drafts.length, ...snapshot.drafts);
@@ -119,6 +138,8 @@ export function createFakeInvoiceRepository(): {
       for (const [key, value] of snapshot.sequences) state.sequences.set(key, value);
       state.logos.clear();
       for (const [key, value] of snapshot.logos) state.logos.set(key, value);
+      state.templates.clear();
+      for (const [key, value] of snapshot.templates) state.templates.set(key, value);
     },
   };
 }

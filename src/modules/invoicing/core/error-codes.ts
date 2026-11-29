@@ -16,6 +16,7 @@ export const INVOICE_ACTION_ERROR_CODES = [
   "logo_too_large",
   "logo_unsupported_type",
   "logo_rejected",
+  "accent_color_invalid",
   "quota_total_exceeded",
   "quota_monthly_exceeded",
   "unauthenticated",

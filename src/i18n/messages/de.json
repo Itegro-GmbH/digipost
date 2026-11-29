@@ -1025,6 +1025,9 @@
     "taxNumberLabel": "Steuernummer (optional)",
     "registerCourtLabel": "Registergericht (optional)",
     "registerNumberLabel": "Registernummer (optional)",
+    "managingDirectorsLabel": "Geschäftsführer / Vertretungsberechtigte (optional)",
+    "managingDirectorsPlaceholder": "z. B. Erika Muster, Max Muster",
+    "managingDirectorsHelp": "Erscheint in der Fußzeile Ihrer Rechnungen (Rechnungsvorlage „Hell“). Bei einer GmbH sind die Geschäftsführer auf Rechnungen Pflicht.",
     "profileTextLabel": "Was soll die KI über Ihr Unternehmen wissen?",
     "profileTextHelp": "Hilft der KI, Sie von Ihren Kunden, Lieferanten und Ihrer Bank zu unterscheiden. Nennen Sie zum Beispiel Markennamen, Ihre Bank und womit Sie Ihr Geld verdienen.",
     "profileTextPlaceholder": "Wir treten als \"musterfirma\" auf, nicht mit dem vollen GbR-Namen. Unsere Bank ist MUSTERBANK, sie ist weder Kunde noch Lieferant.",
@@ -1845,6 +1848,7 @@
       "logo_too_large": "Das Logo ist größer als 2 MB.",
       "logo_unsupported_type": "Bitte laden Sie das Logo als PNG oder JPEG hoch. SVG und andere Formate werden nicht unterstützt.",
       "logo_rejected": "Dieses Bild kann nicht auf einer E-Rechnung verwendet werden (z. B. ein JPEG im CMYK-Farbraum). Bitte speichern Sie es als PNG oder RGB-JPEG.",
+      "accent_color_invalid": "Bitte geben Sie die Akzentfarbe als Hex-Wert an, z. B. #0b6b48.",
       "quota_total_exceeded": "Ihr Dokumentenkontingent ist ausgeschöpft. Jede Rechnung wird auch als Dokument gespeichert.",
       "quota_monthly_exceeded": "Ihr monatliches Dokumentenkontingent ist ausgeschöpft. Jede Rechnung wird auch als Dokument gespeichert.",
       "unauthenticated": "Bitte melden Sie sich erneut an.",
@@ -1854,7 +1858,7 @@
     },
     "logo": {
       "heading": "Logo auf Rechnungen",
-      "description": "Erscheint oben rechts auf Entwürfen und auf jeder Rechnung, die Sie ab jetzt festschreiben. PNG oder JPEG, höchstens 2 MB. Bereits festgeschriebene Rechnungen behalten ihr Logo.",
+      "description": "Erscheint auf Entwürfen und auf jeder Rechnung, die Sie ab jetzt festschreiben (Vorlage „Klassisch“ oben rechts, Vorlage „Hell“ oben links). PNG oder JPEG, höchstens 2 MB. Bereits festgeschriebene Rechnungen behalten ihr Logo.",
       "none": "Noch kein Logo hinterlegt.",
       "previewAlt": "Aktuelles Rechnungslogo",
       "fileLabel": "Bilddatei (PNG oder JPEG)",
@@ -1864,6 +1868,23 @@
       "removePending": "Wird entfernt…",
       "saved": "Das Logo wurde gespeichert.",
       "removed": "Das Logo wurde entfernt."
+    },
+    "template": {
+      "heading": "Rechnungsvorlage",
+      "description": "Das Layout für Entwürfe und für jede Rechnung, die Sie ab jetzt festschreiben. Bereits festgeschriebene Rechnungen behalten ihr Layout.",
+      "options": {
+        "classic": "Klassisch",
+        "hell": "Hell"
+      },
+      "optionDescriptions": {
+        "classic": "Schlichtes Standardlayout, Logo oben rechts.",
+        "hell": "Helles Layout mit Akzentfarbe, Logo oben links, Geschäftsführung und Bankverbindung in der Fußzeile."
+      },
+      "accentColorLabel": "Akzentfarbe (Vorlage „Hell“)",
+      "accentColorDefault": "Standard verwenden",
+      "save": "Vorlage speichern",
+      "savePending": "Wird gespeichert…",
+      "saved": "Die Rechnungsvorlage wurde gespeichert. Prüfen Sie sie in der Vorschau eines Entwurfs."
     }
   },
   "Ledger": {

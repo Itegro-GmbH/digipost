@@ -3,6 +3,7 @@
 import { and, asc, count, desc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
+import { DEFAULT_INVOICE_TEMPLATE_SETTINGS } from "@/modules/invoicing";
 import type { DbExecutor } from "@/persistence/foundation/db-types";
 import type { InvoiceRepository } from "@/persistence/repositories/contracts/invoices-repository";
 import { invoiceDrafts, invoiceEvents, invoiceNumberSequences, invoices, invoiceSettings } from "@/persistence/schema/invoices";
@@ -82,10 +83,19 @@ export function createDrizzleInvoiceRepository(db: DbExecutor): InvoiceRepositor
       return row.lastValue;
     },
 
-    async insertInvoice({ logo, ...row }) {
+    async insertInvoice({ logo, template, ...row }) {
       const [inserted] = await db
         .insert(invoices)
-        .values({ ...row, logoStorageKey: logo?.storageKey ?? null, logoSha256: logo?.sha256 ?? null, logoMime: logo?.mime ?? null })
+        .values({
+          ...row,
+          logoStorageKey: logo?.storageKey ?? null,
+          logoSha256: logo?.sha256 ?? null,
+          logoMime: logo?.mime ?? null,
+          templateId: template.id,
+          templateVersion: template.id === "hell" ? template.version : null,
+          templateAccentColor: template.id === "hell" ? template.accentColor : null,
+          templateSeller: template.id === "hell" ? template.seller : null,
+        })
         .returning();
       if (!inserted) throw new Error("insert into invoices returned no row");
       return inserted;
@@ -146,6 +156,23 @@ export function createDrizzleInvoiceRepository(db: DbExecutor): InvoiceRepositor
 
     async setLogo(workspaceId, logo) {
       const values = { logoStorageKey: logo?.storageKey ?? null, logoSha256: logo?.sha256 ?? null, logoMime: logo?.mime ?? null, updatedAt: new Date() };
+      await db
+        .insert(invoiceSettings)
+        .values({ workspaceId, ...values })
+        .onConflictDoUpdate({ target: invoiceSettings.workspaceId, set: values });
+    },
+
+    async findTemplateSettings(workspaceId) {
+      const [row] = await db
+        .select({ template: invoiceSettings.template, accentColor: invoiceSettings.accentColor })
+        .from(invoiceSettings)
+        .where(eq(invoiceSettings.workspaceId, workspaceId))
+        .limit(1);
+      return row ?? { ...DEFAULT_INVOICE_TEMPLATE_SETTINGS };
+    },
+
+    async setTemplateSettings(workspaceId, settings) {
+      const values = { template: settings.template, accentColor: settings.accentColor, updatedAt: new Date() };
       await db
         .insert(invoiceSettings)
         .values({ workspaceId, ...values })

@@ -717,6 +717,7 @@ describe("createWorkspaceUseCases", () => {
         taxNumber: null,
         registerCourt: null,
         registerNumber: null,
+        managingDirectors: null,
         profileText: null,
       });
     });
@@ -747,6 +748,7 @@ describe("createWorkspaceUseCases", () => {
         taxNumber: null,
         registerCourt: null,
         registerNumber: null,
+        managingDirectors: null,
         profileText: null,
       });
       expect(workspaceState[0].companyCountry).toBe("DE");
@@ -844,12 +846,14 @@ describe("createWorkspaceUseCases", () => {
         taxNumber: " 12/345/67890 ",
         registerCourt: " Amtsgericht Charlottenburg ",
         registerNumber: " HRB 123456 ",
+        managingDirectors: "  Erika Muster, Max Muster ",
         profileText: '  Wir treten als "musterfirma" auf.  ',
       });
 
       expect(profile.taxNumber).toBe("12/345/67890");
       expect(profile.registerCourt).toBe("Amtsgericht Charlottenburg");
       expect(profile.registerNumber).toBe("HRB 123456");
+      expect(profile.managingDirectors).toBe("Erika Muster, Max Muster");
       expect(profile.profileText).toBe('Wir treten als "musterfirma" auf.');
     });
 

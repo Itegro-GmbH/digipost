@@ -4,6 +4,7 @@
 // authoritatively, at "Festschreiben".
 import { z } from "zod";
 
+import { INVOICE_TEMPLATES } from "./templates";
 import { LINE_UNITS, LINE_VAT_RATES, TAX_EXEMPTIONS, type InvoiceDraftContent } from "./types";
 
 export const MAX_INVOICE_LINES = 200;
@@ -59,6 +60,12 @@ export const invoiceDraftContentSchema = z.object({
 }) satisfies z.ZodType<InvoiceDraftContent, unknown>;
 
 export const draftIdInputSchema = z.object({ draftId: z.uuid() });
+/** "Rechnungsvorlage" on "Firmendaten": the layout and its accent color (`null`: the default).
+ * Shape only; the use case decides whether the color is a valid `#rrggbb`. */
+export const invoiceTemplateSettingsInputSchema = z.object({
+  template: z.enum(INVOICE_TEMPLATES),
+  accentColor: z.string().trim().max(7).nullable(),
+});
 export const updateDraftInputSchema = z.object({ draftId: z.uuid(), content: invoiceDraftContentSchema });
 export const invoiceIdInputSchema = z.object({ invoiceId: z.uuid() });
 

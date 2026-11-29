@@ -4,7 +4,7 @@
 // the fake repositories back when its work throws, like Postgres would.
 import { describe, expect, it, vi } from "vitest";
 
-import { emptyDraftContent, InvoiceValidationError, type InvoiceDraftContent, type InvoiceRenderer } from "@/modules/invoicing";
+import { emptyDraftContent, HELL_TEMPLATE_VERSION, InvoiceValidationError, type InvoiceDraftContent, type InvoiceRenderer } from "@/modules/invoicing";
 import type { Repositories, UnitOfWork } from "@/persistence/repositories/contracts";
 import type { DocumentUseCases } from "@/persistence/use-cases/documents-use-cases";
 import { createContactUseCases } from "@/persistence/use-cases/contacts-use-cases";
@@ -52,6 +52,10 @@ function setup(options: { renderer?: InvoiceRenderer; companyIncomplete?: boolea
       companyCity: "Berlin",
       companyVatId: "DE123456789",
       companyIbans: ["DE89370400440532013000"],
+      companyDomains: ["muster.de"],
+      companyRegisterCourt: "Amtsgericht Berlin",
+      companyRegisterNumber: "HRB 12345",
+      companyManagingDirectors: "Erika Muster",
     }),
     workspaceRow({ id: OTHER_WORKSPACE_ID, name: "Andere GmbH" }),
   ]);
@@ -388,7 +392,7 @@ describe("customer numbers and the invoice logo (decisions/0079's \"Logo and cus
     const renders = vi.mocked(renderer.render).mock.calls;
     expect(renders[0]![1]?.logo?.data).toEqual(PNG);
     expect(renders[1]![1]?.logo?.data).toEqual(OTHER_PNG);
-    expect(renders[2]![1]).toBeUndefined();
+    expect(renders[2]![1]).toEqual({ template: { id: "classic" } });
   });
 
   it("refuses a logo that is not a PNG/JPEG, too large, or rejected by the library", async () => {
@@ -412,5 +416,63 @@ describe("customer numbers and the invoice logo (decisions/0079's \"Logo and cus
     await storage.putObject({ key: `workspaces/${WORKSPACE_ID}/invoice-logos/${sha256}.png`, body: OTHER_PNG, contentType: "image/png" });
     await expect(useCases.finalizeDraft({ workspaceId: WORKSPACE_ID, draftId: await draftWith(useCases), ...USER })).rejects.toThrow(/hash/);
     expect(invoices).toHaveLength(0);
+  });
+});
+
+describe("the invoice layout (decisions/0079's \"Own invoice template\")", () => {
+  const HELL_SELLER = { managingDirectors: "Erika Muster", website: "muster.de", registerCourt: "Amtsgericht Berlin", registerNumber: "HRB 12345" };
+
+  it("issues with the library's classic layout by default, and records it", async () => {
+    const { useCases, invoices, renderer } = setup();
+    expect(await useCases.getTemplateSettings(WORKSPACE_ID)).toEqual({ template: "classic", accentColor: null });
+    await useCases.finalizeDraft({ workspaceId: WORKSPACE_ID, draftId: await draftWith(useCases), ...USER });
+
+    expect(vi.mocked(renderer.render).mock.calls[0]![1]).toEqual({ template: { id: "classic" } });
+    expect(invoices[0]).toMatchObject({ templateId: "classic", templateVersion: null, templateAccentColor: null, templateSeller: null });
+  });
+
+  it("freezes the hell layout, its version, color and seller data on each invoice; later changes touch nothing issued", async () => {
+    const { useCases, invoices, renderer } = setup();
+    await useCases.setTemplateSettings({ workspaceId: WORKSPACE_ID, settings: { template: "hell", accentColor: null } });
+    const { invoiceId } = await useCases.finalizeDraft({ workspaceId: WORKSPACE_ID, draftId: await draftWith(useCases), ...USER });
+
+    await useCases.setTemplateSettings({ workspaceId: WORKSPACE_ID, settings: { template: "hell", accentColor: "#12A36B" } });
+    await useCases.cancelInvoice({ workspaceId: WORKSPACE_ID, invoiceId, ...USER });
+    await useCases.setTemplateSettings({ workspaceId: WORKSPACE_ID, settings: { template: "classic", accentColor: "#12a36b" } });
+    await useCases.finalizeDraft({ workspaceId: WORKSPACE_ID, draftId: await draftWith(useCases), ...USER });
+
+    expect(invoices.map((row) => [row.number, row.templateId, row.templateVersion, row.templateAccentColor, row.templateSeller])).toEqual([
+      ["2026-0001", "hell", HELL_TEMPLATE_VERSION, "#0b6b48", HELL_SELLER],
+      ["2026-0002", "hell", HELL_TEMPLATE_VERSION, "#12a36b", HELL_SELLER],
+      ["2026-0003", "classic", null, null, null],
+    ]);
+    const renders = vi.mocked(renderer.render).mock.calls.map((call) => call[1]?.template);
+    expect(renders).toEqual([
+      { id: "hell", version: HELL_TEMPLATE_VERSION, accentColor: "#0b6b48", seller: HELL_SELLER },
+      { id: "hell", version: HELL_TEMPLATE_VERSION, accentColor: "#12a36b", seller: HELL_SELLER },
+      { id: "classic" },
+    ]);
+  });
+
+  it("renders the draft preview with the current layout", async () => {
+    const { useCases, renderer } = setup();
+    await useCases.setTemplateSettings({ workspaceId: WORKSPACE_ID, settings: { template: "hell", accentColor: "#123456" } });
+    await useCases.renderDraftPreview(WORKSPACE_ID, await draftWith(useCases));
+    expect(vi.mocked(renderer.render).mock.calls[0]![1]).toMatchObject({ watermark: "ENTWURF", template: { id: "hell", accentColor: "#123456", seller: HELL_SELLER } });
+  });
+
+  it("stores the color as lower-case #rrggbb, refuses anything else, and keeps workspaces apart", async () => {
+    const { useCases } = setup();
+    expect(await useCases.setTemplateSettings({ workspaceId: WORKSPACE_ID, settings: { template: "hell", accentColor: " #ABCDEF " } })).toEqual({ template: "hell", accentColor: "#abcdef" });
+    for (const accentColor of ["green", "#abc", "#abcdefg", ""]) {
+      await expect(useCases.setTemplateSettings({ workspaceId: WORKSPACE_ID, settings: { template: "hell", accentColor } })).rejects.toMatchObject({
+        code: INVOICE_ERROR.accentColorInvalid,
+      });
+    }
+    expect(await useCases.getTemplateSettings(WORKSPACE_ID)).toEqual({ template: "hell", accentColor: "#abcdef" });
+    expect(await useCases.getTemplateSettings(OTHER_WORKSPACE_ID)).toEqual({ template: "classic", accentColor: null });
+    await expect(
+      useCases.setTemplateSettings({ workspaceId: "99999999-9999-4999-8999-999999999999", settings: { template: "hell", accentColor: null } }),
+    ).rejects.toMatchObject({ code: INVOICE_ERROR.notFound });
   });
 });

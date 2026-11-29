@@ -16,7 +16,8 @@ import type { InvoiceDraftContent } from "./core/types";
 import type { ActionResult } from "@/shared/action-result";
 
 import type { InvoiceActionErrorCode } from "./core/error-codes";
-import { draftIdInputSchema, invoiceIdInputSchema, updateDraftInputSchema } from "./core/schemas";
+import { draftIdInputSchema, invoiceIdInputSchema, invoiceTemplateSettingsInputSchema, updateDraftInputSchema } from "./core/schemas";
+import type { InvoiceTemplateSettings } from "./core/templates";
 import type { InvoiceViolation } from "./core/types";
 
 const LIST_PATH = "/dashboard/invoices";
@@ -35,6 +36,7 @@ function mapUseCaseError(err: unknown): InvoiceActionErrorCode {
       code === INVOICE_ERROR.notCancellable ||
       code === INVOICE_ERROR.buyerNameMissing ||
       code === INVOICE_ERROR.buyerContactExists ||
+      code === INVOICE_ERROR.accentColorInvalid ||
       code === DOCUMENT_ERROR.quotaTotalExceeded ||
       code === DOCUMENT_ERROR.quotaMonthlyExceeded
     ) {
@@ -48,6 +50,24 @@ function mapUseCaseError(err: unknown): InvoiceActionErrorCode {
 function fail<T>(err: unknown): InvoiceActionResult<T> {
   if (err instanceof InvoiceInvalidError) return { status: "invalid", violations: [...err.violations] };
   return { status: "error", errorCode: mapUseCaseError(err) };
+}
+
+/** "Rechnungsvorlage" on "Firmendaten" (decisions/0079's "Own invoice template"): the layout and
+ * accent color of every invoice issued from now on. Admin-only like the rest of that page and
+ * the logo (`company_profile.manage`), not `invoices.manage`: it changes what every member's
+ * invoices look like. */
+export async function setInvoiceTemplateAction(input: unknown): Promise<ActionResult<InvoiceTemplateSettings, InvoiceActionErrorCode>> {
+  const parsed = invoiceTemplateSettingsInputSchema.safeParse(input);
+  if (!parsed.success) return { status: "error", errorCode: "invalid_input" };
+  const access = await requirePermission(PERMISSIONS.companyProfileManage);
+  if (access.status === "error") return { status: "error", errorCode: access.errorCode };
+  try {
+    const settings = await getRequestServices().invoices.setTemplateSettings({ workspaceId: access.access.workspace.id, settings: parsed.data });
+    revalidatePath("/dashboard/settings/company");
+    return { status: "success", data: settings };
+  } catch (err) {
+    return { status: "error", errorCode: mapUseCaseError(err) };
+  }
 }
 
 /** "Neue Rechnung": an empty draft, prefilled with the workspace's first own IBAN. */
