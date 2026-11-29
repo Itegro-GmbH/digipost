@@ -1,5 +1,5 @@
 {
-  "id": "aea79b52-31ae-482b-8097-4b21c611feb5",
+  "id": "29d3044b-5b81-4326-8262-b75c84e95451",
   "prevId": "15819aa7-a1de-4bcf-b85d-7e904fae19b6",
   "version": "7",
   "dialect": "postgresql",
@@ -1932,22 +1932,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "workspace_members_one_admin_key": {
-          "name": "workspace_members_one_admin_key",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"workspace_members\".\"role\" = 'admin'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -3251,50 +3235,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.contact_customer_number_sequences": {
-      "name": "contact_customer_number_sequences",
-      "schema": "",
-      "columns": {
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "last_value": {
-          "name": "last_value",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "contact_customer_number_sequences_workspace_id_workspaces_id_fk": {
-          "name": "contact_customer_number_sequences_workspace_id_workspaces_id_fk",
-          "tableFrom": "contact_customer_number_sequences",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "contact_customer_number_sequences_last_value_check": {
-          "name": "contact_customer_number_sequences_last_value_check",
-          "value": "\"contact_customer_number_sequences\".\"last_value\" >= 1"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.contacts": {
       "name": "contacts",
       "schema": "",
@@ -3469,12 +3409,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "own_customer_number": {
-          "name": "own_customer_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "source": {
           "name": "source",
           "type": "text",
@@ -3551,28 +3485,6 @@
           ],
           "isUnique": true,
           "where": "\"contacts\".\"vat_id_normalized\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "contacts_workspace_own_customer_number_key": {
-          "name": "contacts_workspace_own_customer_number_key",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "own_customer_number",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"contacts\".\"own_customer_number\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -6193,69 +6105,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.invoice_settings": {
-      "name": "invoice_settings",
-      "schema": "",
-      "columns": {
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "logo_storage_key": {
-          "name": "logo_storage_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "logo_sha256": {
-          "name": "logo_sha256",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "logo_mime": {
-          "name": "logo_mime",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "invoice_settings_workspace_id_workspaces_id_fk": {
-          "name": "invoice_settings_workspace_id_workspaces_id_fk",
-          "tableFrom": "invoice_settings",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "invoice_settings_logo_check": {
-          "name": "invoice_settings_logo_check",
-          "value": "(\"invoice_settings\".\"logo_storage_key\" is null and \"invoice_settings\".\"logo_sha256\" is null and \"invoice_settings\".\"logo_mime\" is null) or (\"invoice_settings\".\"logo_storage_key\" is not null and \"invoice_settings\".\"logo_sha256\" is not null and \"invoice_settings\".\"logo_mime\" in ('image/png', 'image/jpeg'))"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.invoices": {
       "name": "invoices",
       "schema": "",
@@ -6350,12 +6199,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "buyer_customer_number": {
-          "name": "buyer_customer_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "einvoice_input": {
           "name": "einvoice_input",
           "type": "jsonb",
@@ -6385,24 +6228,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "logo_storage_key": {
-          "name": "logo_storage_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "logo_sha256": {
-          "name": "logo_sha256",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "logo_mime": {
-          "name": "logo_mime",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "document_id": {
           "name": "document_id",
@@ -6535,10 +6360,6 @@
         "invoices_sequence_check": {
           "name": "invoices_sequence_check",
           "value": "\"invoices\".\"sequence\" >= 1"
-        },
-        "invoices_logo_check": {
-          "name": "invoices_logo_check",
-          "value": "(\"invoices\".\"logo_storage_key\" is null and \"invoices\".\"logo_sha256\" is null and \"invoices\".\"logo_mime\" is null) or (\"invoices\".\"logo_storage_key\" is not null and \"invoices\".\"logo_sha256\" is not null and \"invoices\".\"logo_mime\" in ('image/png', 'image/jpeg'))"
         }
       },
       "isRLSEnabled": false

@@ -24,7 +24,12 @@ Maintenance triggers:
 - A future phase reconsiders the 4 MB structured-upload cap or the unindexed transaction search
 Last verified: 2026-11-29, decisions/0079-outgoing-invoices.md's "Logo and customer numbers":
 `invoice_settings` and `contact_customer_number_sequences` joined the cascade list. Previously
-2026-09-20, F5 (hardening)
+2026-11-27, supersession note for decisions/0082 added. Previously 2026-09-20, F5 (hardening)
+
+> **Superseded on one point:** an admin may now leave a workspace as long as another admin
+> remains, and `cannot_leave_as_admin` became `last_admin`
+> (decisions/0082-several-admins-per-workspace.md). Workspace deletion and everything else
+> below still hold.
 
 ## Status
 Accepted
@@ -119,7 +124,7 @@ uuid not null ... on delete cascade`) joined this list and that test. `invoices`
 DELETE that trigger lets through, and `WorkspaceUseCases.deleteWorkspace` requires the admin's
 confirmation that every issued invoice was downloaded before it runs. Extended by
 decisions/0079-outgoing-invoices.md's "Logo and customer numbers" (2026-11-29, migration
-`0035_jazzy_gateway.sql`): `invoice_settings` (owner `src/modules/invoicing`) and
+`0036_empty_hairball.sql`): `invoice_settings` (owner `src/modules/invoicing`) and
 `contact_customer_number_sequences` (owner `src/modules/contacts`), both keyed by `workspace_id
 uuid primary key ... on delete cascade`, joined this list and that test. The invoice logo objects
 live under the workspace prefix (`workspaces/<id>/invoice-logos/`), so the storage sweep below
@@ -336,4 +341,5 @@ raised retry count or a skipped assertion. Verified with `--repeat-each=3` (6/6 
   `pnpm test:e2e:docker`, `pnpm build`) were executed.
 
 ## Supersedes / Superseded By
-- None
+- Superseded in part by decisions/0082-several-admins-per-workspace.md (member self-removal: the
+  last admin, not every admin, is refused; superseded on 2026-11-27).

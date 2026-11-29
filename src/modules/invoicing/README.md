@@ -91,7 +91,7 @@ TRUNCATE and DELETE except a workspace deletion's cascade, and revokes UPDATE/DE
 from `app_runtime`. Files: `workspaces/<id>/invoices/<invoiceId>/invoice.pdf` and `factur-x.xml`
 (`invoiceFileKey`, `src/platform/object-storage`), separate from the inbox document's own copy.
 
-Migration `0035_jazzy_gateway.sql` added `invoice_settings` (the workspace's current logo: key,
+Migration `0036_empty_hairball.sql` added `invoice_settings` (the workspace's current logo: key,
 SHA-256, MIME type; mutable, one row per workspace, cascading from `workspaces.id`) and, on
 `invoices`, `buyer_customer_number` and the frozen logo (`logo_storage_key`, `logo_sha256`,
 `logo_mime`, all or none), set at INSERT only and covered by the append-only trigger. Logo

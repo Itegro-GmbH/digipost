@@ -6,7 +6,7 @@ Owner: src/modules/invoicing
 Scope: `/dashboard/invoices/**`, `GET /api/invoices/[id]/file`, `GET /api/invoices/drafts/[id]/preview`,
 `GET /api/invoices/export`, `/api/invoices/logo`, the tables `invoice_drafts`,
 `invoice_number_sequences`, `invoices`, `invoice_events`, `invoice_settings` (migrations 0026, 0027
-and 0035), `DocumentUseCases.createForIssuedInvoice`, the invoice confirmation of
+and 0036), `DocumentUseCases.createForIssuedInvoice`, the invoice confirmation of
 `WorkspaceUseCases.deleteWorkspace`, and our own customer numbers on contacts
 (`contacts.own_customer_number`, `contact_customer_number_sequences`, owner `src/modules/contacts`)
 Canonical responsibility: Active source for how Digipost issues and cancels its users' own
@@ -17,7 +17,7 @@ Maintenance triggers:
 - The number format, the issue-date rule, or the cancellation type code changes
 - A new write path touches `invoices` or `invoice_events`
 - German VAT or GoBD requirements for invoices change
-Last verified: 2026-11-29, added "Logo and customer numbers" (migration `0035_jazzy_gateway.sql`,
+Last verified: 2026-11-29, added "Logo and customer numbers" (migration `0036_empty_hairball.sql`,
 `src/modules/invoicing/core/logo.ts`, `src/modules/contacts/core/own-customer-number.ts`, the
 tests named there). Previously 2026-11-05, initial version, against `src/modules/invoicing/**`,
 `src/persistence/use-cases/invoices-use-cases.ts`, `src/persistence/schema/invoices.ts`,
