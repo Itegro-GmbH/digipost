@@ -65,6 +65,13 @@ export type DocumentWithRelations = DocumentRow & {
   uploadedByEmail: string | null;
 };
 
+/** `findById`'s row: what the detail view needs beyond the list's relations. */
+export type DocumentDetailRow = DocumentWithRelations & {
+  /** decisions/0083-document-notes.md: who changed the note last, `null` when nobody did or
+   * that user no longer exists. */
+  noteUpdatedByEmail: string | null;
+};
+
 /** The processing pipeline's own output (decisions/0016-processing-pipeline-and-ai.md,
  * decisions/0021-extraction-direction-and-invoice-fields.md), written in one update once OCR +
  * analysis + the searchable PDF all succeeded. `direction` is always one of
@@ -387,7 +394,7 @@ export interface DocumentRepository {
    * already guarantee this, but `createFromUpload` never calls this with an empty hash
    * either). */
   findByFileHash(workspaceId: string, fileHash: string): Promise<{ id: string; originalFileName: string } | null>;
-  findById(workspaceId: string, id: string): Promise<DocumentWithRelations | null>;
+  findById(workspaceId: string, id: string): Promise<DocumentDetailRow | null>;
   /** F1b's semantic-duplicate hint (decisions/0020-universal-intake.md,
    * decisions/0022-intake-wiring.md): every OTHER document in `workspaceId` sharing this exact
    * `invoiceNumber` (the existing `(workspace_id, invoice_number)` index), for
@@ -445,6 +452,9 @@ export interface DocumentRepository {
    * comment: "only this repository writes, even though the caller orchestrating it belongs
    * to another owner area"). */
   updatePaymentStatus(workspaceId: string, id: string, input: { paymentStatus: PaymentStatus; paidAt: Date | null }): Promise<void>;
+  /** decisions/0083-document-notes.md: replaces the member's note (`null` clears it) and
+   * records who changed it when. `false` when the document does not exist in this workspace. */
+  updateNote(workspaceId: string, id: string, input: { note: string | null; userId: string; updatedAt: Date }): Promise<boolean>;
   /** F3b: every invoice-shaped document (`direction` `incoming`/`outgoing`, a
    * `totalAmountCents`) still needing payment attention (`paymentStatus` `open`,
    * `partially_paid`, or `overdue`) - the candidate-document pool `PaymentsUseCases.runMatching`

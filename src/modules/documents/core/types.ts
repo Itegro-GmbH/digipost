@@ -80,6 +80,11 @@ export type DocumentDetailView = DocumentTaxFields & {
   paymentIban: string | null;
   paymentReference: string | null;
   paidNote: string | null;
+  /** decisions/0083-document-notes.md: a member's own note, `null` when there is none. */
+  note: string | null;
+  /** ISO timestamp of the note's last change, `null` when it was never set. */
+  noteUpdatedAt: string | null;
+  noteUpdatedByEmail: string | null;
   contacts: LinkedContactOption[];
   /** F1b (decisions/0020-universal-intake.md, decisions/0022-intake-wiring.md). */
   kind: DocumentKind;

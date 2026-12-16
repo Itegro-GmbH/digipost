@@ -207,6 +207,12 @@ export type Document = DocumentTaxFields & {
   paymentIban: string | null;
   paymentReference: string | null;
   paidNote: string | null;
+  /** decisions/0083-document-notes.md: a member's own note ("Aktenvermerk"), never written by
+   * processing; `null` when there is none. `noteUpdatedByEmail` is only resolved for a single
+   * document (`getById`), `null` in a list. */
+  note: string | null;
+  noteUpdatedAt: Date | null;
+  noteUpdatedByEmail: string | null;
   /** F1b (decisions/0020-universal-intake.md, decisions/0022-intake-wiring.md): the universal
    * intake recognizer's own taxonomy - "letter" until processing has classified the document. */
   kind: DocumentKind;
@@ -422,6 +428,11 @@ export interface DocumentUseCases {
    * Open payment suggestions are NOT touched here (`document_transactions` belongs to
    * `src/modules/payments`): the caller clears them through `PaymentsUseCases`. */
   reclassifyDocument(input: { workspaceId: string; documentId: string; kind: DocumentKind }): Promise<void>;
+  /** "Notiz" (decisions/0083-document-notes.md): replaces the document's note and records who
+   * changed it when. Surrounding whitespace is trimmed; an empty note clears it (`null`). Any
+   * status and kind: a note never touches processing, payments or the ledger. Rejects with
+   * `not_found` for a document outside this workspace. */
+  updateDocumentNote(input: { workspaceId: string; documentId: string; userId: string; note: string }): Promise<void>;
   /** "Steuerdaten alter Belege nachträglich erkennen" (src/modules/documents/README.md, "Tax
    * field backfill"): marks up to `MAX_TAX_BACKFILL_PER_REQUEST` invoice-like documents whose tax
    * fields are all empty and that were never queued, and enqueues one `backfill-tax-fields` job
@@ -465,7 +476,7 @@ export interface DocumentUseCases {
   resetIntakeFingerprint(workspaceId: string, fingerprintId: string): Promise<void>;
 }
 
-function toDocument(row: DocumentWithRelations): Document {
+function toDocument(row: DocumentWithRelations & { noteUpdatedByEmail?: string | null }): Document {
   return {
     id: row.id,
     workspaceId: row.workspaceId,
@@ -492,6 +503,9 @@ function toDocument(row: DocumentWithRelations): Document {
     paymentIban: row.paymentIban,
     paymentReference: row.paymentReference,
     paidNote: row.paidNote,
+    note: row.note,
+    noteUpdatedAt: row.noteUpdatedAt,
+    noteUpdatedByEmail: row.noteUpdatedByEmail ?? null,
     taxBreakdown: row.taxBreakdown,
     netTotalCents: row.netTotalCents,
     taxTotalCents: row.taxTotalCents,
@@ -1819,6 +1833,16 @@ export function createDocumentUseCases(deps: DocumentUseCaseDeps): DocumentUseCa
           payload: { workspaceId, documentId } satisfies ProcessDocumentInput,
         });
       });
+    },
+
+    async updateDocumentNote({ workspaceId, documentId, userId, note }) {
+      const trimmed = note.trim();
+      const updated = await deps.repos.document.updateNote(workspaceId, documentId, {
+        note: trimmed === "" ? null : trimmed,
+        userId,
+        updatedAt: new Date(),
+      });
+      if (!updated) throw new UseCaseError(DOCUMENT_ERROR.notFound);
     },
 
     async reclassifyDocument({ workspaceId, documentId, kind }) {

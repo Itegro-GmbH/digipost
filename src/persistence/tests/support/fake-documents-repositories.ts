@@ -4,7 +4,7 @@ import type {
   CreateDocumentRow,
   DocumentRepository,
   DocumentRow,
-  DocumentWithRelations,
+  DocumentDetailRow,
   IntakeFingerprintRepository,
   IntakeFingerprintRow,
   ListDocumentsFilter,
@@ -42,6 +42,9 @@ export function documentRow(overrides: Partial<DocumentRow> & Pick<DocumentRow, 
     paymentIban: null,
     paymentReference: null,
     paidNote: null,
+    note: null,
+    noteUpdatedAt: null,
+    noteUpdatedByUserId: null,
     taxBreakdown: null,
     netTotalCents: null,
     taxTotalCents: null,
@@ -62,11 +65,12 @@ export function documentRow(overrides: Partial<DocumentRow> & Pick<DocumentRow, 
   };
 }
 
-function withRelations(row: DocumentRow, users: Record<string, { email: string; name: string }>): DocumentWithRelations {
+function withRelations(row: DocumentRow, users: Record<string, { email: string; name: string }>): DocumentDetailRow {
   const uploader = row.uploadedByUserId ? users[row.uploadedByUserId] : undefined;
   return {
     ...row,
     uploadedByEmail: uploader?.email ?? null,
+    noteUpdatedByEmail: row.noteUpdatedByUserId ? (users[row.noteUpdatedByUserId]?.email ?? null) : null,
   };
 }
 
@@ -295,6 +299,16 @@ export function createFakeDocumentRepository(
       if (!row) return;
       row.intakeStatus = "rejected";
       row.updatedAt = new Date();
+    },
+
+    async updateNote(workspaceId, id, input) {
+      const row = rows.find((r) => r.id === id && r.workspaceId === workspaceId);
+      if (!row) return false;
+      row.note = input.note;
+      row.noteUpdatedAt = input.updatedAt;
+      row.noteUpdatedByUserId = input.userId;
+      row.updatedAt = input.updatedAt;
+      return true;
     },
 
     async updatePaymentStatus(workspaceId, id, input) {

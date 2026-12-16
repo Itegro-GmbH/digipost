@@ -23,6 +23,15 @@ export const reclassifyDocumentInputSchema = z.object({
   kind: z.enum(RECLASSIFIABLE_KINDS),
 });
 
+/** decisions/0083-document-notes.md: the longest note a member may store. */
+export const DOCUMENT_NOTE_MAX_LENGTH = 4000;
+
+/** "Notiz": the whole note as it should read afterwards; an empty string clears it. */
+export const updateDocumentNoteInputSchema = z.object({
+  documentId: z.uuid(),
+  note: z.string().max(DOCUMENT_NOTE_MAX_LENGTH),
+});
+
 export const kickProcessingInputSchema = z.object({
   /** Capped generously below - the client only ever kicks a handful of due jobs for its own
    * workspace, this is not a general-purpose limit override. */

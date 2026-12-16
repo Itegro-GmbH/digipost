@@ -12,10 +12,12 @@ import { NextIntlClientProvider } from "next-intl";
 import de from "@/i18n/messages/de.json";
 
 const reclassifyDocumentActionMock = vi.fn();
+const updateDocumentNoteActionMock = vi.fn();
 vi.mock("../actions", () => ({
   deleteDocumentAction: vi.fn(),
   retryProcessingAction: vi.fn(),
   reclassifyDocumentAction: (input: unknown) => reclassifyDocumentActionMock(input),
+  updateDocumentNoteAction: (input: unknown) => updateDocumentNoteActionMock(input),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -47,6 +49,9 @@ function baseDocument(overrides: Partial<DocumentDetailView>): DocumentDetailVie
     paymentIban: null,
     paymentReference: null,
     paidNote: null,
+    note: null,
+    noteUpdatedAt: null,
+    noteUpdatedByEmail: null,
     taxBreakdown: null,
     netTotalCents: null,
     taxTotalCents: null,
@@ -79,6 +84,36 @@ function renderDetail(document: DocumentDetailView) {
 afterEach(() => {
   cleanup();
   reclassifyDocumentActionMock.mockReset();
+  updateDocumentNoteActionMock.mockReset();
+});
+
+// decisions/0083-document-notes.md: "Notiz".
+describe("DocumentDetailClient's note card", () => {
+  it("invites a note when there is none", () => {
+    renderDetail(baseDocument({}));
+    expect(screen.getByText(/Keine Notiz/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Notiz hinzufügen" })).toBeTruthy();
+  });
+
+  it("shows the note with who changed it last", () => {
+    renderDetail(
+      baseDocument({ note: "Aktenvermerk zur Rechnung", noteUpdatedAt: "2026-12-16T12:00:00.000Z", noteUpdatedByEmail: "luca@example.test" }),
+    );
+    expect(screen.getByText("Aktenvermerk zur Rechnung")).toBeTruthy();
+    expect(screen.getByText(/Zuletzt geändert am .* von luca@example.test/)).toBeTruthy();
+  });
+
+  it("saves the edited note through the action and shows a returned error", async () => {
+    updateDocumentNoteActionMock.mockResolvedValue({ status: "error", errorCode: "not_found" });
+    renderDetail(baseDocument({ note: "alt" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Bearbeiten" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "neu" } });
+    fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+
+    await waitFor(() => expect(updateDocumentNoteActionMock).toHaveBeenCalledWith({ documentId: "doc-1", note: "neu" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+  });
 });
 
 describe("DocumentDetailClient's unclear-direction hint", () => {

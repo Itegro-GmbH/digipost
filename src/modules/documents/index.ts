@@ -55,6 +55,8 @@ export { isCounterpartySelf } from "./core/self-counterparty-check";
 // decisions/0072-correcting-a-document-s-kind.md: the kinds a human may assign to a processed
 // PDF, checked again by `documents-use-cases.ts`'s `reclassifyDocument`.
 export { isReclassifiableKind, RECLASSIFIABLE_KINDS, type ReclassifiableKind } from "./core/reclassification";
+// decisions/0083-document-notes.md: the MCP tool validates a note against the same limit.
+export { DOCUMENT_NOTE_MAX_LENGTH } from "./core/schemas";
 export { createFakeDocumentAnalyzer } from "./core/fake-document-analyzer";
 export { createFakeOcrEngine } from "./core/fake-ocr-engine";
 export { joinOcrText, truncateForAnalysis } from "./core/ocr-text";

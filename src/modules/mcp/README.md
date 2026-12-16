@@ -14,7 +14,8 @@ Maintenance triggers:
 - A permission bundle in `src/platform/access` changes
 - The MCP SDK (`@modelcontextprotocol/server`) or the protocol revision it serves changes
 - A user decision behind the exclusions below changes (decisions/0078-mcp-server.md)
-Last verified: 2026-11-13, decisions/0080-ledger-double-entry-bookkeeping.md: added the 34 ledger tools
+Last verified: 2026-12-16, decisions/0083-document-notes.md: added `set_document_note` (79 in total).
+Previously 2026-11-13, decisions/0080-ledger-double-entry-bookkeeping.md: added the 34 ledger tools
 (78 in total) against `src/modules/ledger/actions.ts` and `server.ts`. Previously 2026-11-03,
 decisions/0078-mcp-server.md: this module landed, 44 tools, against
 `src/modules/*/actions.ts`, the `(app)` pages and `src/platform/access/core/permissions.ts`
@@ -83,7 +84,7 @@ cents. `tests/tool-permissions.test.ts` holds the authoritative permission table
 | `get_company_profile`, `update_company_profile` | `company_profile.manage` | read / write |
 | `search_documents`, `get_document`, `get_document_download_url` | `documents.read` | read |
 | `delete_document` | `documents.write` | destructive |
-| `retry_document_processing`, `change_document_kind`, `confirm_intake` | `documents.write` | write |
+| `retry_document_processing`, `change_document_kind`, `set_document_note`, `confirm_intake` | `documents.write` | write |
 | `reject_intake` | `documents.write` | destructive |
 | `list_intake_sources` / `reset_intake_source` | `intake.manage` | read / destructive |
 | `search_contacts`, `get_contact`, `list_contact_proposals` | `documents.read` | read |

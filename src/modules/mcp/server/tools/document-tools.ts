@@ -14,8 +14,9 @@ import {
   rejectIntakeAction,
   resetIntakeFingerprintAction,
   retryProcessingAction,
+  updateDocumentNoteAction,
 } from "@/modules/documents/actions";
-import { RECLASSIFIABLE_KINDS } from "@/modules/documents";
+import { DOCUMENT_NOTE_MAX_LENGTH, RECLASSIFIABLE_KINDS } from "@/modules/documents";
 import {
   getDocumentDetailProjection,
   getDocumentDownloadUrlProjection,
@@ -101,7 +102,8 @@ export const getDocumentTool = defineWorkspaceTool({
   title: "Get document",
   description:
     "One document's details as the dashboard shows them: extracted fields (sender, dates, invoice number, amount in " +
-    "cents, IBAN, due date), summary, linked contacts, intake status, possible duplicate, and its payment status. " +
+    "cents, IBAN, due date), summary, the member's own note ('Notiz', with who changed it last), linked contacts, " +
+    "intake status, possible duplicate, and its payment status. " +
     "Admins (finance.read) also get matched bank transactions, payment suggestions and a settlement report " +
     "breakdown; for other members those are redacted exactly like in the dashboard. " +
     "include: 'ocrText' adds the OCR text (paged with ocrOffset/ocrMaxChars), 'intake' adds the raw intake " +
@@ -205,6 +207,21 @@ export const changeDocumentKindTool = defineWorkspaceTool({
   },
 });
 
+export const setDocumentNoteTool = defineWorkspaceTool({
+  name: "set_document_note",
+  title: "Set document note",
+  description:
+    "Replaces the document's own note ('Notiz', for example an Aktenvermerk explaining the document) with the given " +
+    "text; an empty string removes it. The note is visible to every member on the document's page, with who changed " +
+    "it last and when. It keeps no history: read the current note with get_document first and send the whole new text.",
+  input: z.object({ documentId: z.uuid(), note: z.string().max(DOCUMENT_NOTE_MAX_LENGTH) }),
+  permission: PERMISSIONS.documentsWrite,
+  effect: "write",
+  async run(input) {
+    return fromActionResult(await updateDocumentNoteAction(input), { saved: true });
+  },
+});
+
 const columnMapping = z
   .partialRecord(z.enum(SEMANTIC_FIELDS), z.string().min(1))
   .describe("Semantic field -> source column header, as proposed in the document's intake proposal");
@@ -294,6 +311,7 @@ export const DOCUMENT_TOOLS = [
   deleteDocumentTool,
   retryDocumentProcessingTool,
   changeDocumentKindTool,
+  setDocumentNoteTool,
   confirmIntakeTool,
   rejectIntakeTool,
   listIntakeSourcesTool,

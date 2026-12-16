@@ -20,6 +20,7 @@ import {
   rejectIntakeInputSchema,
   resetIntakeFingerprintInputSchema,
   retryProcessingInputSchema,
+  updateDocumentNoteInputSchema,
 } from "./core/schemas";
 import type { DocumentActionErrorCode } from "./core/error-codes";
 
@@ -60,6 +61,30 @@ export async function deleteDocumentAction(input: unknown): Promise<ActionResult
     revalidatePath("/dashboard");
     // The document's own detail page (P6 review finding A5): without this, a stale cached
     // render of the now-deleted document could still be served if it is ever revisited.
+    revalidatePath(`/dashboard/documents/${parsed.data.documentId}`);
+    return { status: "success", data: undefined };
+  } catch (err) {
+    return { status: "error", errorCode: mapUseCaseError(err) };
+  }
+}
+
+/** "Notiz" (decisions/0083-document-notes.md): replaces a document's own note. Every member
+ * with `documents.write` may, like every other one-document action. Workspace scope and the
+ * author come from `requirePermission`, never from the input. */
+export async function updateDocumentNoteAction(input: unknown): Promise<ActionResult<undefined, DocumentActionErrorCode>> {
+  const parsed = updateDocumentNoteInputSchema.safeParse(input);
+  if (!parsed.success) return { status: "error", errorCode: "invalid_input" };
+
+  const access = await requirePermission(PERMISSIONS.documentsWrite);
+  if (access.status === "error") return { status: "error", errorCode: access.errorCode };
+
+  try {
+    await getRequestServices().documents.updateDocumentNote({
+      workspaceId: access.access.workspace.id,
+      documentId: parsed.data.documentId,
+      userId: access.access.user.id,
+      note: parsed.data.note,
+    });
     revalidatePath(`/dashboard/documents/${parsed.data.documentId}`);
     return { status: "success", data: undefined };
   } catch (err) {

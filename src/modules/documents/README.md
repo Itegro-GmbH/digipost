@@ -44,7 +44,12 @@ Maintenance triggers:
   `src/modules/closing`'s periods (decisions/0066-abschluss-check-and-export.md)
 - The tax fields, their parsing, the consistency check or the `listForLedger` row shape change
   (decisions/0080-ledger-double-entry-bookkeeping.md, phase 2)
-Last verified: 2026-11-12, "Tax field backfill": `requestTaxFieldBackfill`,
+- The document note, its limit, who may write it, or where it is shown changes
+  (decisions/0083-document-notes.md)
+Last verified: 2026-12-16, decisions/0083-document-notes.md: `updateDocumentNoteAction`,
+`ui/document-note-card.tsx`, `updateDocumentNote`, `DocumentRepository.updateNote`,
+`DocumentDetailRow`, `documents.note`/`note_updated_at`/`note_updated_by_user_id` (migration
+`0038_happy_wild_pack.sql`). Previously 2026-11-12, "Tax field backfill": `requestTaxFieldBackfill`,
 `backfillDocumentTaxFields`, `DocumentAnalyzer.extractTaxFields`, the three
 `DocumentRepository` methods, `documents.tax_backfill_requested_at` (migration
 `0034_curvy_mongoose.sql`) and `requestTaxFieldBackfillAction`. Previously 2026-11-12,
@@ -344,6 +349,7 @@ quota semantics; decisions/0016-processing-pipeline-and-ai.md for the processing
   without crossing its boundary anywhere else.
 - `actions.ts` (`"use server"`): `deleteDocumentAction`, `retryProcessingAction`,
   `reclassifyDocumentAction` (decisions/0072, `PERMISSIONS.documentsWrite`),
+  `updateDocumentNoteAction` (decisions/0083, the member's own note, `PERMISSIONS.documentsWrite`),
   `kickProcessingAction`, and (F1b)
   `confirmIntakeAction`, `rejectIntakeAction`, `resetIntakeFingerprintAction`, each returning
   `ActionResult<TData, DocumentActionErrorCode>` (`@/shared/action-result`,

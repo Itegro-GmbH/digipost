@@ -12,7 +12,7 @@ import type {
   ClosingDocumentRow,
   ClosingLinkedTransaction,
   DocumentRepository,
-  DocumentWithRelations,
+  DocumentDetailRow,
   LedgerDocumentLinkedTransaction,
   LedgerDocumentRow,
   ListDocumentsFilter,
@@ -198,6 +198,9 @@ export function createDrizzleDocumentRepository(db: DbExecutor): DocumentReposit
     paymentIban: documents.paymentIban,
     paymentReference: documents.paymentReference,
     paidNote: documents.paidNote,
+    note: documents.note,
+    noteUpdatedAt: documents.noteUpdatedAt,
+    noteUpdatedByUserId: documents.noteUpdatedByUserId,
     taxBreakdown: documents.taxBreakdown,
     netTotalCents: documents.netTotalCents,
     taxTotalCents: documents.taxTotalCents,
@@ -308,7 +311,14 @@ export function createDrizzleDocumentRepository(db: DbExecutor): DocumentReposit
       const uploaderRow = row.uploadedByUserId
         ? await db.select({ email: user.email }).from(user).where(eq(user.id, row.uploadedByUserId)).limit(1)
         : [];
-      return { ...row, uploadedByEmail: uploaderRow[0]?.email ?? null } satisfies DocumentWithRelations;
+      const noteAuthorRow = row.noteUpdatedByUserId
+        ? await db.select({ email: user.email }).from(user).where(eq(user.id, row.noteUpdatedByUserId)).limit(1)
+        : [];
+      return {
+        ...row,
+        uploadedByEmail: uploaderRow[0]?.email ?? null,
+        noteUpdatedByEmail: noteAuthorRow[0]?.email ?? null,
+      } satisfies DocumentDetailRow;
     },
 
     async list(workspaceId, filter) {
@@ -479,6 +489,15 @@ export function createDrizzleDocumentRepository(db: DbExecutor): DocumentReposit
         .update(documents)
         .set({ intakeStatus: "rejected", updatedAt: new Date() })
         .where(and(eq(documents.id, id), eq(documents.workspaceId, workspaceId)));
+    },
+
+    async updateNote(workspaceId, id, input) {
+      const updated = await db
+        .update(documents)
+        .set({ note: input.note, noteUpdatedAt: input.updatedAt, noteUpdatedByUserId: input.userId, updatedAt: input.updatedAt })
+        .where(and(eq(documents.id, id), eq(documents.workspaceId, workspaceId)))
+        .returning({ id: documents.id });
+      return updated.length > 0;
     },
 
     async updatePaymentStatus(workspaceId, id, input) {
