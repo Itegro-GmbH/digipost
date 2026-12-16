@@ -101,6 +101,7 @@ const EXPECTED_PERMISSIONS: Record<string, string | null> = {
   delete_document: PERMISSIONS.documentsWrite,
   retry_document_processing: PERMISSIONS.documentsWrite,
   change_document_kind: PERMISSIONS.documentsWrite,
+  set_document_note: PERMISSIONS.documentsWrite,
   confirm_intake: PERMISSIONS.documentsWrite,
   reject_intake: PERMISSIONS.documentsWrite,
   list_intake_sources: PERMISSIONS.intakeManage,

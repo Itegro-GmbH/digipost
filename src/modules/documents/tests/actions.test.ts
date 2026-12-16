@@ -30,6 +30,7 @@ const documentsUseCases = {
   rejectIntake: vi.fn(),
   resetIntakeFingerprint: vi.fn(),
   requestTaxFieldBackfill: vi.fn(),
+  updateDocumentNote: vi.fn(),
 };
 const paymentsUseCases = {
   discardOpenSuggestionsForDocument: vi.fn(),
@@ -53,6 +54,7 @@ import {
   requestTaxFieldBackfillAction,
   resetIntakeFingerprintAction,
   retryProcessingAction,
+  updateDocumentNoteAction,
 } from "../actions";
 
 const DOC_ID = "11111111-1111-4111-8111-111111111111";
@@ -207,6 +209,45 @@ describe("reclassifyDocumentAction", () => {
     expect(result).toEqual({ status: "success", data: undefined });
     expect(afterMock).toHaveBeenCalledTimes(1);
     consoleError.mockRestore();
+  });
+});
+
+describe("updateDocumentNoteAction", () => {
+  it("rejects invalid input without checking permission", async () => {
+    for (const input of [{ documentId: "not-a-uuid", note: "x" }, { documentId: DOC_ID }, { documentId: DOC_ID, note: "x".repeat(4001) }]) {
+      const result = await updateDocumentNoteAction(input);
+      expect(result).toEqual({ status: "error", errorCode: "invalid_input" });
+    }
+    expect(requirePermission).not.toHaveBeenCalled();
+  });
+
+  it("requires documents.write and forwards a forbidden result", async () => {
+    vi.mocked(requirePermission).mockResolvedValue({ status: "error", errorCode: "forbidden" });
+    const result = await updateDocumentNoteAction({ documentId: DOC_ID, note: "Vermerk" });
+    expect(result).toEqual({ status: "error", errorCode: "forbidden" });
+    expect(requirePermission).toHaveBeenCalledWith(PERMISSIONS.documentsWrite);
+    expect(documentsUseCases.updateDocumentNote).not.toHaveBeenCalled();
+  });
+
+  it("maps not_found from a thrown UseCaseError", async () => {
+    vi.mocked(requirePermission).mockResolvedValue(ACCESS);
+    documentsUseCases.updateDocumentNote.mockRejectedValue(new UseCaseError(DOCUMENT_ERROR.notFound));
+
+    const result = await updateDocumentNoteAction({ documentId: DOC_ID, note: "Vermerk" });
+
+    expect(result).toEqual({ status: "error", errorCode: "not_found" });
+    expect(revalidatePathMock).not.toHaveBeenCalled();
+  });
+
+  it("saves in the caller's own workspace as the caller, ignoring a workspaceId or userId in the input", async () => {
+    vi.mocked(requirePermission).mockResolvedValue(ACCESS);
+    documentsUseCases.updateDocumentNote.mockResolvedValue(undefined);
+
+    const result = await updateDocumentNoteAction({ documentId: DOC_ID, note: "Vermerk", workspaceId: "w-other", userId: "u-other" });
+
+    expect(result).toEqual({ status: "success", data: undefined });
+    expect(documentsUseCases.updateDocumentNote).toHaveBeenCalledWith({ workspaceId: "w1", documentId: DOC_ID, userId: "u1", note: "Vermerk" });
+    expect(revalidatePathMock).toHaveBeenCalledWith(`/dashboard/documents/${DOC_ID}`);
   });
 });
 

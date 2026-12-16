@@ -12,14 +12,15 @@ import { isDerivedCounterpartyKind } from "../core/party-roles";
 import type { DocumentDetailView } from "../core/types";
 import type { DocumentActionErrorCode } from "../core/error-codes";
 import { IntakeConfirmationPanel } from "./intake-confirmation-panel";
+import { DocumentNoteCard } from "./document-note-card";
 import { KindCorrectionControl } from "./kind-correction-control";
 import { ProcessingPoller } from "./processing-poller";
 
 /** `/dashboard/documents/[id]`'s metadata panel: the processing state (poller while
  * `uploaded`/`processing`, summary, a per-error-code message with "Erneut verarbeiten" once
  * `failed` - decisions/0016-processing-pipeline-and-ai.md), "Dokumentart ändern" for a
- * processed PDF (decisions/0072-correcting-a-document-s-kind.md), the OCR text section, and
- * delete with confirmation. */
+ * processed PDF (decisions/0072-correcting-a-document-s-kind.md), the member's own note
+ * (decisions/0083-document-notes.md), the OCR text section, and delete with confirmation. */
 export function DocumentDetailClient({
   document,
   isFakeAiProvider,
@@ -354,6 +355,14 @@ export function DocumentDetailClient({
             </ul>
           </div>
         ) : null}
+
+        <DocumentNoteCard
+          key={document.noteUpdatedAt ?? "none"}
+          documentId={document.id}
+          note={document.note}
+          noteUpdatedAt={document.noteUpdatedAt}
+          noteUpdatedByEmail={document.noteUpdatedByEmail}
+        />
 
         {document.status === "failed" ? (
           <div className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">

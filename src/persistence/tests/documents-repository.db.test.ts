@@ -10,6 +10,7 @@ import { getDb } from "@/persistence/foundation/client";
 import { createDrizzleDocumentRepository } from "@/persistence/repositories/drizzle/documents-repository";
 import { createDrizzleContactRepository } from "@/persistence/repositories/drizzle/contacts-repository";
 import { createDrizzleWorkspaceRepository } from "@/persistence/repositories/drizzle/workspaces-repository";
+import { user } from "@/persistence/schema/auth";
 import { documentContacts } from "@/persistence/schema/contacts";
 import { documents } from "@/persistence/schema/documents";
 import { randomUUID } from "node:crypto";
@@ -45,6 +46,30 @@ describe("createDrizzleDocumentRepository", () => {
 
     expect(await repo.findById(workspace.id, created.id)).toMatchObject({ id: created.id, originalFileName: "brief.pdf" });
     expect(await repo.findById(otherWorkspace.id, created.id)).toBeNull();
+  });
+
+  // decisions/0083-document-notes.md
+  it("updateNote stores the note with its author, resolves the author's email in findById, and stays in its workspace", async () => {
+    const workspace = await createTestWorkspace("Note Co A");
+    const otherWorkspace = await createTestWorkspace("Note Co B");
+    const email = `note-${randomUUID()}@example.test`;
+    const [author] = await db.insert(user).values({ name: "Note Author", email, emailVerified: false }).returning({ id: user.id });
+    const repo = createDrizzleDocumentRepository(db);
+    const created = await repo.create(documentInput(workspace.id));
+    const at = new Date("2026-12-16T12:00:00.000Z");
+
+    expect(await repo.updateNote(otherWorkspace.id, created.id, { note: "fremd", userId: author!.id, updatedAt: at })).toBe(false);
+    expect(await repo.updateNote(workspace.id, created.id, { note: "Aktenvermerk", userId: author!.id, updatedAt: at })).toBe(true);
+
+    expect(await repo.findById(workspace.id, created.id)).toMatchObject({
+      note: "Aktenvermerk",
+      noteUpdatedAt: at,
+      noteUpdatedByUserId: author!.id,
+      noteUpdatedByEmail: email,
+    });
+
+    expect(await repo.updateNote(workspace.id, created.id, { note: null, userId: author!.id, updatedAt: at })).toBe(true);
+    expect(await repo.findById(workspace.id, created.id)).toMatchObject({ note: null });
   });
 
   it("countByWorkspace only counts the given workspace's documents", async () => {

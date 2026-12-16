@@ -1396,6 +1396,46 @@ describe("createDocumentUseCases", () => {
       });
     });
   });
+  // decisions/0083-document-notes.md: "Notiz".
+  describe("updateDocumentNote", () => {
+    it("stores the trimmed note with its author and time, and keeps every other field", async () => {
+      const workspace = workspaceRow({ name: "Muster GmbH" });
+      const doc = documentRow({ workspaceId: workspace.id, storageKey: "k1", status: "done", kind: "outgoing_invoice", paymentStatus: "paid" });
+      const { useCases, documentState } = setup({ workspaces: [workspace], documents: [doc] });
+
+      await useCases.updateDocumentNote({ workspaceId: workspace.id, documentId: doc.id, userId: "u1", note: "  Aktenvermerk\nZeile 2  " });
+
+      const stored = documentState.find((row) => row.id === doc.id)!;
+      expect(stored.note).toBe("Aktenvermerk\nZeile 2");
+      expect(stored.noteUpdatedByUserId).toBe("u1");
+      expect(stored.noteUpdatedAt).toBeInstanceOf(Date);
+      expect(stored.status).toBe("done");
+      expect(stored.kind).toBe("outgoing_invoice");
+      expect(stored.paymentStatus).toBe("paid");
+    });
+
+    it("clears the note when the text is empty or only whitespace", async () => {
+      const workspace = workspaceRow({ name: "Muster GmbH" });
+      const doc = documentRow({ workspaceId: workspace.id, storageKey: "k1", note: "alt" });
+      const { useCases, documentState } = setup({ workspaces: [workspace], documents: [doc] });
+
+      await useCases.updateDocumentNote({ workspaceId: workspace.id, documentId: doc.id, userId: "u1", note: "   " });
+
+      expect(documentState.find((row) => row.id === doc.id)!.note).toBeNull();
+    });
+
+    it("rejects a document of another workspace with not_found and changes nothing", async () => {
+      const own = workspaceRow({ name: "Muster GmbH" });
+      const other = workspaceRow({ name: "Andere GmbH" });
+      const doc = documentRow({ workspaceId: other.id, storageKey: "k1" });
+      const { useCases, documentState } = setup({ workspaces: [own, other], documents: [doc] });
+
+      await expect(useCases.updateDocumentNote({ workspaceId: own.id, documentId: doc.id, userId: "u1", note: "x" })).rejects.toMatchObject({
+        code: DOCUMENT_ERROR.notFound,
+      });
+      expect(documentState.find((row) => row.id === doc.id)!.note).toBeNull();
+    });
+  });
   // decisions/0072-correcting-a-document-s-kind.md: "Dokumentart ändern".
   describe("reclassifyDocument", () => {
     function processedPdf(workspaceId: string, overrides: Partial<Parameters<typeof documentRow>[0]> = {}) {

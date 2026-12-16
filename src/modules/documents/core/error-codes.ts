@@ -34,7 +34,7 @@ export const DOCUMENT_UPLOAD_ERROR_CODES = [
 ] as const;
 export type DocumentUploadErrorCode = (typeof DOCUMENT_UPLOAD_ERROR_CODES)[number];
 
-/** `deleteDocumentAction`/`retryProcessingAction`/`reclassifyDocumentAction` and the intake
+/** `deleteDocumentAction`/`retryProcessingAction`/`reclassifyDocumentAction`/`updateDocumentNoteAction` and the intake
  * actions (`src/modules/documents/actions.ts`).
  * Mirrors `src/persistence/use-cases/documents-use-cases.ts`'s `DOCUMENT_ERROR` plus
  * `invalid_input` (Zod parse failures) and `src/platform/access`'s `WorkspaceAccessErrorCode`. */

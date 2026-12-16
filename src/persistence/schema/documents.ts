@@ -154,6 +154,13 @@ export const documents = pgTable(
     paymentIban: text(),
     paymentReference: text(),
     paidNote: text(),
+    // decisions/0083-document-notes.md: a member's own free-text note on this document (an
+    // "Aktenvermerk"), never written by processing. `null` when there is none; an emptied note
+    // is stored as `null`, not "". The two columns beside it record who changed it last and
+    // when; the note keeps no history of its own.
+    note: text(),
+    noteUpdatedAt: timestamp({ withTimezone: true }),
+    noteUpdatedByUserId: uuid().references(() => user.id, { onDelete: "set null" }),
     // decisions/0080-ledger-double-entry-bookkeeping.md, phase 2: the tax data a booking needs,
     // all nullable and all `null` for a document processed before these columns existed (no
     // reprocessing). Amounts are parsed in code from the printed text, exactly like

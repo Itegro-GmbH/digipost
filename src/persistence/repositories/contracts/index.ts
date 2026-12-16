@@ -66,6 +66,7 @@ export type {
   DocumentRepository,
   DocumentRow,
   DocumentStatus,
+  DocumentDetailRow,
   DocumentWithRelations,
   DocumentSummaryRow,
   DocumentTaxBreakdownEntry,
