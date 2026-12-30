@@ -695,6 +695,71 @@ describe("createPaymentsUseCases decisions", () => {
     expect(s.documentState[0]?.paymentStatus).toBe("paid");
   });
 
+  // decisions/0069's "A payout report is money coming in": AdMob's PDF has no total and arrives
+  // from Google, while its money is a credit.
+  describe("linkManually with a payout report nobody imported", () => {
+    const report = (storageKey: string, overrides: Record<string, unknown> = {}) =>
+      documentRow({ workspaceId: WORKSPACE, storageKey, kind: "payout_report", direction: "incoming", totalAmountCents: null, paymentStatus: "not_applicable", ...overrides });
+    const credit = (amountCents: number) => transactionRow({ workspaceId: WORKSPACE, accountId: "a1", idempotencyKey: "k1", amountCents });
+
+    async function expectLinkError(s: ReturnType<typeof setup>, input: { documentId: string; transactionId: string; allocatedAmountCents?: number }, code: string) {
+      await expect(s.useCases.linkManually({ workspaceId: WORKSPACE, actingUserId: "u1", ...input })).rejects.toMatchObject({ code });
+    }
+
+    it("links it to a credit for the whole amount and leaves its payment status alone", async () => {
+      const s = setup();
+      const doc = report("x");
+      const tx = credit(11389);
+      s.documentState.push(doc);
+      s.transactionState.push(tx);
+
+      await s.useCases.linkManually({ workspaceId: WORKSPACE, documentId: doc.id, transactionId: tx.id, actingUserId: "u1" });
+
+      expect(s.documentTransactionState[0]).toMatchObject({ status: "confirmed", kind: "manual", allocatedAmountCents: 11389 });
+      expect(s.documentState[0]?.paymentStatus).toBe("not_applicable");
+    });
+
+    it("stays not_applicable even with a total, after linking and after unlinking", async () => {
+      const s = setup();
+      const doc = report("x", { totalAmountCents: 11389 });
+      const tx = credit(11389);
+      s.documentState.push(doc);
+      s.transactionState.push(tx);
+
+      await s.useCases.linkManually({ workspaceId: WORKSPACE, documentId: doc.id, transactionId: tx.id, actingUserId: "u1" });
+      expect(s.documentState[0]?.paymentStatus).toBe("not_applicable");
+      await s.useCases.unlink({ workspaceId: WORKSPACE, documentTransactionId: s.documentTransactionState[0]!.id, actingUserId: "u1" });
+      expect(s.documentState[0]?.paymentStatus).toBe("not_applicable");
+    });
+
+    it("splits one credit across several monthly reports, never past its amount", async () => {
+      const s = setup();
+      const [june, july, august] = [report("june"), report("july"), report("august")];
+      const tx = credit(5000);
+      s.documentState.push(june, july, august);
+      s.transactionState.push(tx);
+
+      await s.useCases.linkManually({ workspaceId: WORKSPACE, documentId: june.id, transactionId: tx.id, allocatedAmountCents: 2000, actingUserId: "u1" });
+      await expectLinkError(s, { documentId: july.id, transactionId: tx.id, allocatedAmountCents: 3001 }, PAYMENT_ERROR.amountExceedsTransaction);
+      await s.useCases.linkManually({ workspaceId: WORKSPACE, documentId: july.id, transactionId: tx.id, actingUserId: "u1" });
+      expect(s.documentTransactionState.map((row) => row.allocatedAmountCents)).toEqual([2000, 3000]);
+      await expectLinkError(s, { documentId: august.id, transactionId: tx.id }, PAYMENT_ERROR.amountExceedsTransaction);
+    });
+
+    it("still refuses a debit, and a report imported as data", async () => {
+      const s = setup();
+      const plain = report("x");
+      const imported = report("y", { direction: null, intakeStatus: "confirmed" });
+      const debit = credit(-1000);
+      const incoming = transactionRow({ workspaceId: WORKSPACE, accountId: "a1", idempotencyKey: "k2", amountCents: 1000 });
+      s.documentState.push(plain, imported);
+      s.transactionState.push(debit, incoming);
+
+      await expectLinkError(s, { documentId: plain.id, transactionId: debit.id }, PAYMENT_ERROR.crossDirection);
+      await expectLinkError(s, { documentId: imported.id, transactionId: incoming.id }, PAYMENT_ERROR.crossDirection);
+    });
+  });
+
   it("unlink removes a confirmed row and reopens the document", async () => {
     const s = setup();
     const doc = documentRow({ workspaceId: WORKSPACE, storageKey: "x", direction: "incoming", totalAmountCents: 1000, paymentStatus: "paid", paidAt: new Date(0) });

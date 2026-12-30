@@ -21,7 +21,7 @@ export {
   type MatchTrigger,
   type PaymentStatus,
 } from "./core/types";
-export { directionMatches } from "./core/direction";
+export { directionMatches, isUnimportedPayoutReport } from "./core/direction";
 export { DEFAULT_PAYMENT_AUTO_CONFIRM_MODE, isPaymentAutoConfirmMode, PAYMENT_AUTO_CONFIRM_MODES, type PaymentAutoConfirmMode } from "./core/auto-confirm";
 export { derivePaymentStatus, resolveDisplayStatus, type DerivePaymentStatusInput } from "./core/payment-status";
 export {

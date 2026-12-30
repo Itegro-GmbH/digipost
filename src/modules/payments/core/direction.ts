@@ -26,3 +26,16 @@ export function directionMatches(
   const expectsMoneyIn = (doc.direction === "outgoing") !== doc.totalAmountCents < 0;
   return expectsMoneyIn ? tx.amountCents > 0 : tx.amountCents < 0;
 }
+
+/**
+ * A payout report nobody imported as data: a PDF such as AdMob's monthly statement, read like any
+ * other document (`intakeStatus: "not_applicable"`). It announces money coming in although its
+ * platform sent it (`direction: "incoming"`), and usually carries no total, so neither
+ * `directionMatches` nor an open amount can say anything about it: a human may link it to a
+ * credit by hand, nothing ever suggests it. A CONFIRMED report (a CSV import) is excluded, it has
+ * settlement lines and its own deterministic pairing with the bank credit
+ * (decisions/0026-platform-settlements.md, decisions/0048-app-store-reports.md).
+ */
+export function isUnimportedPayoutReport(doc: { kind: string; intakeStatus: string }): boolean {
+  return (doc.kind === "payout_report" || doc.kind === "platform_settlement") && doc.intakeStatus === "not_applicable";
+}

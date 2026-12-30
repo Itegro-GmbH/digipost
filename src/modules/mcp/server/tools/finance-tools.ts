@@ -268,7 +268,8 @@ export const linkPaymentTool = defineWorkspaceTool({
   title: "Link payment manually",
   description:
     "Links a transaction to a document by hand. allocatedAmountCents (positive cents) splits a transaction across " +
-    "several documents; omitted, the smaller of the transaction amount and the document's open amount is used. Admin only.",
+    "several documents; omitted, the smaller of the transaction amount and the document's open amount is used. " +
+    "A payout report read as a plain document (e.g. an AdMob PDF) links only to a credit, bounded by that credit. Admin only.",
   input: z.object({ documentId: z.uuid(), transactionId: z.uuid(), allocatedAmountCents: z.number().int().positive().optional() }),
   permission: PERMISSIONS.financeManage,
   effect: "write",
