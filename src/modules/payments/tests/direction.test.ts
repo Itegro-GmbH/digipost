@@ -5,7 +5,7 @@
 // every matching stage.
 import { describe, expect, it } from "vitest";
 
-import { directionMatches } from "../core/direction";
+import { directionMatches, isUnimportedPayoutReport } from "../core/direction";
 
 const incoming = (totalAmountCents: number) => ({ direction: "incoming" as const, totalAmountCents });
 const outgoing = (totalAmountCents: number) => ({ direction: "outgoing" as const, totalAmountCents });
@@ -42,5 +42,15 @@ describe("directionMatches", () => {
   it("treats a zero-total document as an ordinary one, never as a credit note", () => {
     expect(directionMatches(moneyOut, incoming(0))).toBe(true);
     expect(directionMatches(moneyIn, incoming(0))).toBe(false);
+  });
+});
+
+describe("isUnimportedPayoutReport", () => {
+  it("is a payout report read as a plain document, never one imported as data", () => {
+    expect(isUnimportedPayoutReport({ kind: "payout_report", intakeStatus: "not_applicable" })).toBe(true);
+    expect(isUnimportedPayoutReport({ kind: "platform_settlement", intakeStatus: "not_applicable" })).toBe(true);
+    expect(isUnimportedPayoutReport({ kind: "payout_report", intakeStatus: "confirmed" })).toBe(false);
+    expect(isUnimportedPayoutReport({ kind: "payout_report", intakeStatus: "pending_confirmation" })).toBe(false);
+    expect(isUnimportedPayoutReport({ kind: "incoming_invoice", intakeStatus: "not_applicable" })).toBe(false);
   });
 });

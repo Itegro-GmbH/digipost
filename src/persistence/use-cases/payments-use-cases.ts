@@ -35,6 +35,7 @@ import {
   findSubsetSums,
   hasContradictingInvoiceReference,
   isAutoConfirmMatch,
+  isUnimportedPayoutReport,
   isWithinSkontoTolerance,
   looksLikePlatformPayout,
   MATCH_KINDS,
@@ -89,7 +90,8 @@ export const PAYMENT_ERROR = {
    * `suggested` - a second browser tab, or another admin, already decided it. */
   alreadyDecided: "already_decided",
   /** `linkManually`: the chosen transaction's sign is incompatible with the document's
-   * direction (`@/modules/payments`'s `directionMatches`, "never cross", no exception). */
+   * direction (`@/modules/payments`'s `directionMatches`, "never cross"), or a payout report was
+   * paired with money going out (`isUnimportedPayoutReport`, decisions/0069). */
   crossDirection: "cross_direction",
   /** `linkManually` with an explicit `allocatedAmountCents` greater than the document's
    * currently open amount. */
@@ -636,6 +638,9 @@ function computeAllocation(kind: MatchKind, doc: MatchableDocument, tx: Matchabl
 async function recomputeDocumentStatus(deps: PaymentsUseCaseDeps, workspaceId: string, documentId: string, now: Date): Promise<void> {
   const doc = await deps.repos.document.findById(workspaceId, documentId);
   if (!doc || doc.totalAmountCents === null || (doc.direction !== "incoming" && doc.direction !== "outgoing")) return;
+  // decisions/0069: evidence, not a claim. Deriving a status from a total it happens to carry would
+  // put it back in the matching pool as "open" after an unlink.
+  if (isUnimportedPayoutReport(doc)) return;
 
   const allocatedByDocument = await deps.repos.documentTransaction.sumConfirmedAllocatedByDocument(workspaceId, [documentId]);
   const openAmountCents = Math.max(0, Math.abs(doc.totalAmountCents) - (allocatedByDocument.get(documentId) ?? 0));
@@ -1248,17 +1253,31 @@ export function createPaymentsUseCases(deps: PaymentsUseCaseDeps): PaymentsUseCa
     async linkManually({ workspaceId, documentId, transactionId, allocatedAmountCents, actingUserId }) {
       const [doc, tx] = await Promise.all([deps.repos.document.findById(workspaceId, documentId), deps.repos.transaction.findById(workspaceId, transactionId)]);
       if (!doc || !tx) throw new UseCaseError(PAYMENT_ERROR.notFound);
-      if (doc.direction !== "incoming" && doc.direction !== "outgoing") throw new UseCaseError(PAYMENT_ERROR.crossDirection);
-      // decisions/0069: the gate needs the sign of the total too, because a credit note is
-      // money coming back without its direction changing.
-      if (!directionMatches({ amountCents: tx.amountCents }, { direction: doc.direction, totalAmountCents: doc.totalAmountCents ?? 0 }))
-        throw new UseCaseError(PAYMENT_ERROR.crossDirection);
+      // decisions/0069's "A payout report is money coming in": its direction and total say nothing
+      // about the payment, so it only ever takes a credit, bounded by that credit alone.
+      const isPayoutReport = isUnimportedPayoutReport(doc);
+      if (isPayoutReport) {
+        if (tx.amountCents <= 0) throw new UseCaseError(PAYMENT_ERROR.crossDirection);
+      } else {
+        if (doc.direction !== "incoming" && doc.direction !== "outgoing") throw new UseCaseError(PAYMENT_ERROR.crossDirection);
+        // decisions/0069: the gate needs the sign of the total too, because a credit note is
+        // money coming back without its direction changing.
+        if (!directionMatches({ amountCents: tx.amountCents }, { direction: doc.direction, totalAmountCents: doc.totalAmountCents ?? 0 }))
+          throw new UseCaseError(PAYMENT_ERROR.crossDirection);
+      }
 
-      const allocatedByDocument = await deps.repos.documentTransaction.sumConfirmedAllocatedByDocument(workspaceId, [documentId]);
-      const openAmountCents = Math.max(0, Math.abs(doc.totalAmountCents ?? 0) - (allocatedByDocument.get(documentId) ?? 0));
-      const finalAllocation = allocatedAmountCents ?? Math.min(Math.abs(tx.amountCents), openAmountCents);
-      if (finalAllocation <= 0 || finalAllocation > openAmountCents) throw new UseCaseError(PAYMENT_ERROR.amountExceedsOpen);
-      if (exceedsTransaction(await unallocatedTransactionCents(deps, workspaceId, tx), finalAllocation, MATCH_KINDS.manual, doc.currency, tx.currency))
+      const unallocatedCents = await unallocatedTransactionCents(deps, workspaceId, tx);
+      let finalAllocation: number;
+      if (isPayoutReport) {
+        finalAllocation = allocatedAmountCents ?? unallocatedCents;
+        if (finalAllocation <= 0 || finalAllocation > unallocatedCents) throw new UseCaseError(PAYMENT_ERROR.amountExceedsTransaction);
+      } else {
+        const allocatedByDocument = await deps.repos.documentTransaction.sumConfirmedAllocatedByDocument(workspaceId, [documentId]);
+        const openAmountCents = Math.max(0, Math.abs(doc.totalAmountCents ?? 0) - (allocatedByDocument.get(documentId) ?? 0));
+        finalAllocation = allocatedAmountCents ?? Math.min(Math.abs(tx.amountCents), openAmountCents);
+        if (finalAllocation <= 0 || finalAllocation > openAmountCents) throw new UseCaseError(PAYMENT_ERROR.amountExceedsOpen);
+      }
+      if (exceedsTransaction(unallocatedCents, finalAllocation, MATCH_KINDS.manual, doc.currency, tx.currency))
         throw new UseCaseError(PAYMENT_ERROR.amountExceedsTransaction);
 
       await deps.repos.documentTransaction.createConfirmed({

@@ -8,7 +8,7 @@ Canonical responsibility: Active source for which way the money must move for a 
 Maintenance triggers:
 - A document kind appears whose money flow is not implied by direction plus the total's sign
 - `totalAmountCents` stops being negative for a credit note
-Last verified: 2026-10-03, against two sample Musterbank cashback documents
+Last verified: 2026-12-30, "A payout report is money coming in" added. Previously 2026-10-03, against two sample Musterbank cashback documents
 
 ## Status
 
@@ -64,6 +64,33 @@ The signal needs no new field: a credit note's total is already stored negative
 the total as well as the direction, and remains the one function every stage calls. A
 zero-amount transaction still matches nothing, and a zero-total document counts as ordinary,
 never as a credit note.
+
+## A payout report is money coming in (2026-12-30)
+
+A payout report that arrives as a PDF (AdMob's monthly statement) is read like any other document:
+`direction: "incoming"`, because Google sent it, and no total, because it is not an invoice. The
+money it announces is a credit, so linking it by hand failed twice: at the direction gate, and
+again because a missing total leaves an open amount of zero. The credit stayed "ohne Beleg"
+although its Beleg was there.
+
+`isUnimportedPayoutReport` (kind `payout_report`/`platform_settlement`, `intakeStatus`
+`not_applicable`) names this one case, and `linkManually` treats it separately:
+
+- it links only to a credit; a debit is still `cross_direction`;
+- the allocation is bounded by what is still unallocated of that credit, not by the document. One
+  payout often covers several months, so several reports can share it, each with its own
+  `allocatedAmountCents`;
+- its payment status stays `not_applicable`: a report is evidence, nothing is owed on it;
+- nothing suggests such a link automatically, there is no amount to compare. A human decides.
+
+`directionMatches` itself is unchanged and still has no exception. A report imported as data (a
+confirmed CSV) stays excluded: it has settlement lines, a clearing account and its own pairing
+(decisions/0026-platform-settlements.md, decisions/0048-app-store-reports.md), and a link by hand
+would leave the clearing account's balance wrong.
+
+The document page shows the payment section for such a report, offering credits only. Splitting one
+credit across several reports is possible through the MCP tool `link_payment`; the page always links
+the full remaining amount.
 
 ## Consequences
 

@@ -25,7 +25,10 @@ Maintenance triggers:
 - `MatchableTransaction`/`MatchableDocument` gain a field that changes often without changing
   the arbiter's question (it would then be hashed into `arbiterCacheKey` and cost extra
   questions, decisions/0077-arbiter-answer-cache.md)
-Last verified: 2026-10-22, decisions/0077-arbiter-answer-cache.md: `arbiterCacheKey` now hashes
+Last verified: 2026-12-30, decisions/0069's "A payout report is money coming in": `linkManually`
+accepts a payout report nobody imported as data (`isUnimportedPayoutReport`) for a credit, bounded
+by the credit's unallocated amount, and the document page shows its payment section.
+Previously 2026-10-22, decisions/0077-arbiter-answer-cache.md: `arbiterCacheKey` now hashes
 the whole arbiter question (every field of the transaction and of each candidate, plus the new
 `PaymentArbiter.version`), and `runMatching` stores every answer, "no match" included, in
 `payment_arbiter_answers` (one row per transaction) and reuses it while the key is unchanged;
@@ -177,7 +180,8 @@ remains for F3b.
   (`DocumentPaymentSection`, `MatchedTransactionView`, `SuggestionView`,
   `UnmatchedTransactionView`, `OpenItemView`/`OpenItemsView` - the already-redacted shapes the
   UI actually receives).
-- Direction: `directionMatches`.
+- Direction: `directionMatches`, `isUnimportedPayoutReport` (a payout report read as a plain
+  document, linkable by hand to a credit only, decisions/0069).
 - Status: `derivePaymentStatus`, `DerivePaymentStatusInput`, `resolveDisplayStatus` (F3b:
   upgrades a stored `open`/`partially_paid` status to `overdue` for DISPLAY only, purely from
   the due date - `documents.payment_status` is never kept live-updated by a clock, see

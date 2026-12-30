@@ -25,6 +25,7 @@ import {
 } from "@/modules/documents/server";
 import { SEMANTIC_FIELDS, SETTLEMENT_PLATFORMS } from "@/modules/intake";
 import { getEmailSourceForDocumentProjection } from "@/modules/mail-intake/server";
+import { isUnimportedPayoutReport } from "@/modules/payments";
 import { getDocumentPaymentSectionProjection, getSettlementReportProjection } from "@/modules/payments/server";
 import { PERMISSIONS } from "@/platform/access";
 import { DOCUMENT_DIRECTIONS, DOCUMENT_KINDS, DOCUMENT_STATUSES } from "@/persistence/repositories/contracts";
@@ -123,13 +124,15 @@ export const getDocumentTool = defineWorkspaceTool({
     if (!document) return fail(MCP_ERROR.notFound);
 
     const canReadFinance = ctx.permissions.includes(PERMISSIONS.financeRead);
-    const isInvoiceShaped = document.paymentStatus !== "not_applicable";
+    // The document page's own condition: invoice-shaped, or a payout report linked by hand
+    // (decisions/0069-a-credit-note-is-money-coming-back.md).
+    const hasPaymentSection = document.paymentStatus !== "not_applicable" || isUnimportedPayoutReport(document);
     const isSettlementReport = (document.kind === "payout_report" || document.kind === "platform_settlement") && document.intakeStatus === "confirmed";
     const [payment, settlementReport, emailSource] = await Promise.all([
       // The same redaction the document page applies: `revealFinanceDetails` is the caller's own
       // finance.read, so a member gets status and paid date, never amounts, counterparties or
       // suggestions (decisions/0025-payment-matching-wiring.md).
-      isInvoiceShaped ? getDocumentPaymentSectionProjection(workspaceId, document.id, canReadFinance) : Promise.resolve(null),
+      hasPaymentSection ? getDocumentPaymentSectionProjection(workspaceId, document.id, canReadFinance) : Promise.resolve(null),
       isSettlementReport && canReadFinance ? getSettlementReportProjection(workspaceId, document.id) : Promise.resolve(null),
       document.uploadedByEmail ? Promise.resolve(null) : getEmailSourceForDocumentProjection(workspaceId, document.id),
     ]);
